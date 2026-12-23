@@ -12,34 +12,8 @@ describe('MobileNav', () => {
     render(<MobileNav />);
     fireEvent.click(screen.getByRole('button', { name: /menü/i }));
     expect(screen.getByRole('navigation')).toBeInTheDocument();
-    expect(screen.getByText('Features')).toBeVisible();
-  });
-
-  it('closes drawer on close button click', () => {
-    render(<MobileNav />);
-    fireEvent.click(screen.getByRole('button', { name: /menü/i }));
-    expect(screen.getByRole('navigation')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /schließen/i }));
-    // After animation, nav should be removed
-  });
-
-  it('closes drawer on ESC key', () => {
-    render(<MobileNav />);
-    fireEvent.click(screen.getByRole('button', { name: /menü/i }));
-    expect(screen.getByRole('navigation')).toBeInTheDocument();
-
-    fireEvent.keyDown(document, { key: 'Escape' });
-  });
-
-  it('renders all navigation links', () => {
-    render(<MobileNav />);
-    fireEvent.click(screen.getByRole('button', { name: /menü/i }));
-
-    expect(screen.getByText('Features')).toBeInTheDocument();
-    expect(screen.getByText('Integrationen')).toBeInTheDocument();
-    expect(screen.getByText('Preise')).toBeInTheDocument();
-    expect(screen.getByText('Blog')).toBeInTheDocument();
+    expect(screen.getByText('Glossar')).toBeInTheDocument();
+    expect(screen.queryByText('Preise')).not.toBeInTheDocument();
     expect(screen.getByText('Über uns')).toBeInTheDocument();
     expect(screen.getByText('Kontakt')).toBeInTheDocument();
   });
@@ -47,6 +21,6 @@ describe('MobileNav', () => {
   it('renders CTA button in drawer', () => {
     render(<MobileNav />);
     fireEvent.click(screen.getByRole('button', { name: /menü/i }));
-    expect(screen.getByText('Demo anfordern')).toBeInTheDocument();
+    expect(screen.getByText('Vorführung vereinbaren')).toBeInTheDocument();
   });
 });

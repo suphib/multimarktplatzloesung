@@ -91,7 +91,7 @@ export function MobileNav() {
                     onClick={close}
                     className="block w-full text-center px-6 py-3 rounded-lg bg-primary-600 text-white font-semibold hover:bg-primary-700 transition-colors"
                   >
-                    Demo anfordern
+                    Vorführung vereinbaren
                   </a>
                 </div>
               </nav>

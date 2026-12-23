@@ -1,6 +1,5 @@
 ---
 import PageLayout from '../layouts/PageLayout.astro';
-import DemoRequestForm from '../components/react/DemoRequestForm';
 import JsonLd from '../components/seo/JsonLd.astro';
 import { FIRMA } from '../lib/constants';
 
@@ -27,13 +26,13 @@ const contactSchema = {
 };
 ---
 
-<PageLayout title="Kontakt & kostenlose Demo anfordern" description="Kostenlose Demo von procurement-ai vereinbaren. Persönliche Beratung zu KI-gestützter Beschaffung für Behörden und regulierte Industrien. Antwort innerhalb von 24 Stunden.">
+<PageLayout title="Kontakt und Vorführung" description="Vorführung von procurement-ai vereinbaren oder Fragen stellen. Direkter Kontakt zur WP Workers GmbH in Eichenau.">
 
   <section class="gradient-hero text-white py-12 sm:py-16 lg:py-20">
     <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
       <h1 class="text-3xl sm:text-4xl lg:text-5xl font-extrabold">Kontakt aufnehmen</h1>
       <p class="mt-4 text-base sm:text-lg text-blue-100 max-w-2xl mx-auto">
-        Fordern Sie eine kostenlose Demo an oder stellen Sie uns Ihre Fragen.
+        Vereinbaren Sie eine Vorführung oder stellen Sie uns Ihre Fragen.
       </p>
     </div>
   </section>
@@ -43,8 +42,11 @@ const contactSchema = {
       <div class="grid grid-cols-1 lg:grid-cols-5 gap-8 lg:gap-16">
         <!-- Form -->
         <div class="lg:col-span-3">
-          <h2 class="text-2xl font-bold text-gray-900 mb-6">Demo anfordern</h2>
-          <DemoRequestForm client:load />
+          <h2 class="text-2xl font-bold text-gray-900 mb-6">Vorführung vereinbaren</h2>
+          <p class="text-gray-600 leading-relaxed mb-6">
+            Schreiben Sie uns kurz, für welche Verwaltung Sie arbeiten und wann es Ihnen passt. Die Vorführung dauert etwa 30 Minuten und zeigt den heutigen Stand mit Beispieldaten.
+          </p>
+          <a href={`mailto:${FIRMA.email}?subject=${encodeURIComponent('Vorführung procurement-ai')}`} class="inline-flex items-center px-6 py-3 rounded-lg bg-primary-600 text-white font-semibold hover:bg-primary-700 transition-colors">E-Mail schreiben</a>
         </div>
 
         <!-- Contact Info -->
