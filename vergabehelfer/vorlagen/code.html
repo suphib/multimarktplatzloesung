@@ -1,0 +1,3 @@
+{% extends "grund.html" %}{% block titel %}Code eingeben{% endblock %}{% block inhalt %}
+<h1>Code eingeben</h1><p>Wenn diese Adresse einen Zugang hat, ist ein Code unterwegs. Er gilt 10 Minuten. Kommt nichts an, schauen Sie bitte im Spamordner nach oder rufen Sie uns an: 01575 5575928.</p>
+<form method="post" action="{{ url_for('code_pruefen') }}" class="stapel schmal"><label class="kurz">Code aus der E-Mail<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required autofocus></label><div class="reihe"><button class="knopf">Anmelden</button><a href="{{ url_for('anmelden') }}">Neuen Code anfordern</a></div></form>{% endblock %}

@@ -1,0 +1,11 @@
+{% extends "grund.html" %}{% block titel %}Angebote{% endblock %}{% block inhalt %}
+<h1>{{ 'Welches Angebot passt?' if liste else 'Welche Angebote liegen vor?' }}</h1>
+{% if liste %}<form method="post" action="{{ url_for('auswahl',nr=e.id) }}" class="stapel"><ul class="liste">{% for a in liste %}<li>
+{% if a.geprueft %}<label><input type="radio" name="auswahl" value="{{ a.id }}" {{ 'checked' if e.auswahl==a.id }} required>{{ a.anbieter }}</label><span>{{ a.preis|euro }}{{ ' (niedrigster Preis)' if a.preis==min and liste|length>1 }}</span><span>{{ a.lieferzeit or 'Lieferzeit offen' }}</span><a href="{{ url_for('angebot',nr=e.id,a_nr=a.id) }}" aria-label="{{ a.anbieter }} ändern">Ändern</a>
+{% else %}<span class="weit">{{ a.anbieter or a.dateiname or 'Neues Angebot' }}</span><a class="knopf zweit" href="{{ url_for('angebot',nr=e.id,a_nr=a.id) }}">Angaben prüfen</a>{% endif %}</li>{% endfor %}</ul>
+<div><button class="knopf">Weiter zur Begründung</button></div></form>{% endif %}
+<section class="hinweis"><h2>Angebot hinzufügen</h2>
+<form method="post" enctype="multipart/form-data" class="stapel"><label>PDF-Datei, höchstens 10 MB<input type="file" name="datei" accept="application/pdf" required></label>
+<label class="haken"><input type="checkbox" name="auslesen" value="1">Anbieter, Preis und Lieferzeit automatisch auslesen. Der Text wird dafür an einen KI-Dienst von Microsoft in der EU übertragen. Sie prüfen das Ergebnis.</label>
+<div><button class="knopf zweit">PDF hochladen</button></div></form>
+<form method="post"><button class="text">Ohne Datei von Hand eintragen</button></form></section>{% endblock %}

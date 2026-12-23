@@ -1,0 +1,6 @@
+{% extends "grund.html" %}{% block titel %}Angebot prüfen{% endblock %}{% block inhalt %}
+<h1>Angaben zum Angebot</h1>{% if a.dateiname %}<p>Bitte mit dem Angebot vergleichen: <a href="{{ url_for('angebot_datei',nr=e.id,a_nr=a.id) }}">{{ a.dateiname }}</a></p>{% endif %}
+<form method="post" class="stapel schmal"><label>Anbieter<input name="anbieter" maxlength="150" required value="{{ a.anbieter }}"></label>
+<label class="kurz">Preis ohne Umsatzsteuer, in Euro<input name="preis" inputmode="decimal" required value="{{ roh or a.preis|eingabe }}"></label>
+<label class="kurz">Lieferzeit<input name="lieferzeit" maxlength="80" value="{{ a.lieferzeit }}" placeholder="zum Beispiel 2 Wochen"></label>
+<div class="reihe"><button class="knopf">Angaben stimmen</button><button class="text" name="entfernen" value="1" formnovalidate>Angebot entfernen</button></div></form>{% endblock %}

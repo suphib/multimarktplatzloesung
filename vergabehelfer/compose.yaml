@@ -1,0 +1,25 @@
+name: vergabehelfer
+services:
+  web:
+    image: ${HELFER_IMAGE:?geprüftes Image setzen}
+    container_name: vergabehelfer
+    user: "10004:101"
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1
+    pids_limit: 96
+    tmpfs: ["/tmp:size=67108864,mode=1777"]
+    env_file: [helfer.env]
+    volumes: ["./data:/data", "/var/www/certbot/.vergabehelfer:/run/helfer"]
+    logging: {driver: json-file, options: {max-size: 5m, max-file: "3"}}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(4); s.connect('/run/helfer/web.sock'); s.sendall(b'GET /status HTTP/1.0\\r\\n\\r\\n'); raise SystemExit(b' 200 ' not in s.recv(64))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

@@ -1,0 +1,6 @@
+{% extends "grund.html" %}{% block titel %}Begründung{% endblock %}{% block inhalt %}
+<h1>Warum dieses Angebot?</h1><p>Ausgewählt: <strong>{{ a.anbieter }}</strong> für {{ a.preis|euro }} ohne Umsatzsteuer</p>
+<form method="post" class="stapel schmal"><input type="hidden" name="fassung" value="{{ e.fassung }}"><label>Begründung (Vorschlag, bitte prüfen und ergänzen)<textarea name="grund" rows="7" maxlength="3000" required>{{ grund }}</textarea></label>
+<div><label class="haken"><input type="checkbox" name="wechsel" value="1" {{ 'checked' if wechsel }}>Der Anbieter wurde nicht nur aus Gewohnheit gewählt, der Wechsel der Anbieter ist berücksichtigt.</label>
+<label class="haken"><input type="checkbox" name="ausland" value="1" {{ 'checked' if ausland }}>Es gibt voraussichtlich kein eindeutiges Interesse von Anbietern aus dem Ausland.</label></div>
+<p class="klein">Nach dem Erstellen lässt sich der Vermerk nicht mehr ändern.</p><div><button class="knopf">Vermerk erstellen</button></div></form>{% endblock %}

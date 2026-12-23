@@ -1,0 +1,6 @@
+{% extends "grund.html" %}{% block titel %}Einkäufe{% endblock %}{% block inhalt %}
+<h1>Ihre Einkäufe</h1>
+{% if g.offen %}<div><a class="knopf" href="{{ url_for('neu') }}">Neuer Einkauf</a></div><p class="klein">Kostenloser Test bis {{ g.nutzer.test_bis|datum }}. Er endet von selbst.</p>
+{% else %}<p class="hinweis">Der kostenlose Test ist seit {{ g.nutzer.test_bis|datum }} beendet. Ihre Vermerke können Sie weiter ansehen und herunterladen.</p>{% endif %}
+{% if liste %}<ul class="liste">{% for e in liste %}<li><a class="weit" href="{{ url_for('schritt_vermerk' if e.fertig else 'schritt_angebote',nr=e.id) }}">{{ e.bedarf|truncate(90) }}</a><span>{{ e.wert|euro }}</span><span>{{ e.erstellt|datum }}</span><span>{{ 'Vermerk fertig' if e.fertig else 'In Arbeit' }}</span></li>{% endfor %}</ul>
+{% else %}<p>Noch kein Einkauf angelegt. Beginnen Sie mit dem, was gebraucht wird.</p>{% endif %}{% endblock %}

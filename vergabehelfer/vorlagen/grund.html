@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block titel %}{% endblock %} | Vergabehelfer</title><meta name="robots" content="noindex">
+<link rel="icon" type="image/svg+xml" href="{{ url_for('static',filename='favicon.svg') }}"><link rel="stylesheet" href="{{ url_for('static',filename='stil.css',v=version) }}">{% block kopf %}{% endblock %}</head>
+<body><header class="kopf rand"><div class="innen"><strong><a href="/">Vergabehelfer</a></strong>
+{% if g.nutzer %}<div class="reihe"><span>{{ g.nutzer.gemeinde }}</span>{% if g.betreiber %}<a href="{{ url_for('verwaltung') }}">Gemeinden</a>{% endif %}<form method="post" action="{{ url_for('abmelden') }}"><button class="text">Abmelden</button></form></div>{% endif %}</div></header>
+{% if schritt %}<nav class="schritte rand" aria-label="Schritte">
+{% set ziele=['schritt_bedarf','schritt_angebote','schritt_begruendung','schritt_vermerk'] %}
+{% for name in ['Bedarf','Angebote','Begründung','Vermerk'] %}{% if loop.index==schritt %}<span class="jetzt" aria-current="step">{{ name }}</span>{% elif loop.index<schritt and e and not e.fertig %}<a href="{{ url_for(ziele[loop.index0],nr=e.id) }}">{{ name }}</a>{% else %}<span>{{ name }}</span>{% endif %}{% endfor %}</nav>{% endif %}
+<main class="werk rand stapel">{% if fehler %}<p class="fehler" role="alert">{{ fehler }}</p>{% endif %}{% block inhalt %}{% endblock %}
+<p class="klein">Der Vergabehelfer unterstützt beim Dokumentieren und ersetzt keine Rechtsberatung. Die Entscheidung trifft die Verwaltung. <a href="https://procurement-ai.de/datenschutz/">Datenschutz</a> · <a href="https://procurement-ai.de/impressum/">Impressum</a></p></main></body></html>
