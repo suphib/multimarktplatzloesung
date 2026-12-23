@@ -34,7 +34,7 @@ def erstellen(gemeinde, person, e, angebote, gewaehlt, zeit, euro):
     absatz("Vorliegende Angebote", "B", 14, 7)
     pdf.ln(2)
     pdf.set_font("LF", "", 10.5)
-    with pdf.table(col_widths=(48, 26, 26), text_align=("LEFT", "RIGHT", "LEFT"), line_height=6.5, padding=1, borders_layout="HORIZONTAL_LINES", headings_style=FontFace(emphasis="BOLD")) as tabelle:
+    with pdf.table(col_widths=(48, 26, 26), text_align=("LEFT", "RIGHT", "LEFT"), line_height=6.5, padding=(1, 3, 1, 0), borders_layout="HORIZONTAL_LINES", headings_style=FontFace(emphasis="BOLD")) as tabelle:
         for zeile in [("Anbieter", "Preis ohne USt.", "Lieferzeit")] + [(a["anbieter"], euro(a["preis"]), a["lieferzeit"] or "keine Angabe") for a in angebote]:
             tabelle.row(zeile)
     absatz("Entscheidung und Begründung", "B", 14, 7)

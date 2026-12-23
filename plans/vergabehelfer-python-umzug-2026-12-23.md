@@ -12,21 +12,17 @@ Entwurf: https://claude.ai/artifact/6NHe6PFHWJteBKZ2PQ1DgS (Bau erst nach Suphis
 - Anfrageformular entfernt: Es speicherte nur und meldete niemandem. E-Mail und Telefon stehen da;
   anfrage@, info@, support@ nehmen Mails an (geprüft, nichts versandt).
 
-## Bau
-1. Ein Python-Programm (FastAPI, Vorlagen, PostgreSQL) für Website und Vergabehelfer, eigener Ordner
-   und eigenes Netz auf 194.117.224.135. Vorhandenes dort (FragLokal, Schlaublatt, Vorschau) unberührt.
-2. Anmeldung, getrennte Daten je Gemeinde, Einkäufe, Angebote, Begründung, Vermerk als PDF, tägliche Sicherung.
-3. Anfrageformular über den zentralen Formulardienst. Schriften selbst ausliefern statt über Google.
-4. Über der Wertgrenze darf es nicht zum Vermerk weitergehen (im Entwurf noch möglich).
-   „Angebot hinzufügen“ ist im Entwurf ohne Funktion.
-5. Wertgrenzen je Bundesland einstellbar mit Quelle und Gültigkeit; Start mit Bayern. Bayerische Regel
-   vor dem Bau an der amtlichen Quelle prüfen (bisher nur cosinex-Blog, Stand 16.12.2026).
-6. Datenschutzerklärung und AGB neu zum tatsächlichen Produkt.
+## Gebaut und live seit 23.12.2026
+- Suphi: Entwurf passt, Test kostenlos (drei Monate, endet von selbst). Ordner `vergabehelfer/`, Betrieb siehe README dort.
+- Flask und SQLite statt FastAPI und PostgreSQL: gleiches Muster wie der Formulardienst, weniger Betrieb.
+- Wertgrenze an der amtlichen Übersicht des StMI bestätigt (Stand 01.01.2026).
+- Prüfung über Codex: 20 Befunde, die belegten behoben (u. a. Absturz bei neuem Einkauf, gleichzeitige Änderungen,
+  überholte Begründung, Sicherung). 29 Tests grün, Klickprobe bis zum erneut geöffneten Vermerk.
+- Bewusst offen: gemeinsame Tagesgrenze von 40 Anmeldecodes; Fundstelle des ausgelesenen Preises wird nicht angezeigt.
+- Alte Container auf 194.117.224.100 laufen als Rückweg weiter.
 
-## Umzug
-Neue Fassung auf 135 prüfen, Zertifikate einrichten, dann die Domain-Einträge (bei All-Inkl) von
-194.117.224.100 auf 194.117.224.135 ändern. Alte Container bleiben bis zur Abnahme als Rückweg.
-dlr-demo.wp-workers.de gehört zur alten Vorführung und wird gesondert entschieden.
-
-## Offen bei Suphi
-- Entwurf ansehen, Preis für den Pilottest (Platzhalter auf der Startseite).
+## Offen
+- Vereinbarung zur Auftragsverarbeitung mit der Gemeinde: nötig vor dem ersten echten Einkauf, noch kein Text vorhanden.
+- DNS bei All-Inkl auf 194.117.224.135 (Suphi), danach Weiterleitung und alte Container abbauen.
+- dlr-demo.wp-workers.de: behalten oder abschalten (Suphi).
+- Sicherung zusätzlich auf einen zweiten Server.

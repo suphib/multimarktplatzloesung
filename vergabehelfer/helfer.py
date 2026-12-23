@@ -483,7 +483,7 @@ def schritt_begruendung(con, e):
         return seite(e["begruendung"] or vorschlag(liste, a), e["wechsel"], e["ausland"])
     if request.form.get("fassung") != str(e["fassung"]):
         return seite(vorschlag(liste, a), False, False, "Der Einkauf wurde inzwischen geändert. Bitte prüfen Sie Auswahl und Begründung noch einmal.", 409)
-    grund, wechsel, ausland = text("grund", 3000, True), request.form.get("wechsel") == "1", request.form.get("ausland") == "1"
+    grund, wechsel, ausland = re.sub(OFFEN + r"(?=\S)|" + OFFEN + "$", OFFEN + " ", text("grund", 3000, True)), request.form.get("wechsel") == "1", request.form.get("ausland") == "1"
     con.execute("UPDATE einkaeufe SET begruendung=?,wechsel=?,ausland=? WHERE id=?", (grund, wechsel, ausland, e["id"]))
     if grund_fehlt(grund):
         return seite(grund, wechsel, ausland, "Bitte ergänzen Sie, warum dieses Angebot ausgewählt wurde.", 400)

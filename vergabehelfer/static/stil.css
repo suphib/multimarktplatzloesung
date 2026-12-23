@@ -66,3 +66,4 @@ textarea{resize:vertical}
 .fuss{background:#16211f;color:#fff;padding-block:52px}.fuss a{color:#fff}.fuss .innen{display:flex;flex-wrap:wrap;gap:28px 64px;justify-content:space-between}
 .lesen{max-width:760px;margin:0 auto;padding-block:56px 72px;display:flex;flex-direction:column;gap:16px}.lesen h2{margin-top:20px}.lesen ul{margin:0;padding-left:22px}
 .held[data-klein]{padding-bottom:0}.menue nav a{min-height:44px}.block .klein{margin-top:36px}
+@media(max-width:480px){.schritte{gap:0 14px}.schritte>*{font-size:15px}}

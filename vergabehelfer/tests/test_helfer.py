@@ -150,7 +150,8 @@ def test_begruendung_braucht_grund_und_haken():
     assert "um 170 € über dem niedrigsten Preis" in seite
     vorschlag = re.search(r"<textarea[^>]*>(.*?)</textarea>", seite, re.S)[1]
     assert begruenden(b, nr, grund=vorschlag, wechsel="1", ausland="1").status_code == 400
-    assert begruenden(b, nr, grund=vorschlag + " liefert früher.", wechsel="1").status_code == 400
+    assert begruenden(b, nr, grund=vorschlag.strip() + "liefert früher.", wechsel="1").status_code == 400
+    assert "war: liefert" in b.get(f"/einkauf/{nr}/begruendung").text
     assert "liefert früher" in b.get(f"/einkauf/{nr}/begruendung").text  # Eingabe bleibt erhalten
     b.post(f"/einkauf/{nr}/angebote/{a}", anbieter="Teurer", preis="7.600", lieferzeit="")
     neu = b.get(f"/einkauf/{nr}/begruendung").text
