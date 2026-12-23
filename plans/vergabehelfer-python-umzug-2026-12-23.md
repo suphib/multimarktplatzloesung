@@ -19,10 +19,15 @@ Entwurf: https://claude.ai/artifact/6NHe6PFHWJteBKZ2PQ1DgS (Bau erst nach Suphis
 - Prüfung über Codex: 20 Befunde, die belegten behoben (u. a. Absturz bei neuem Einkauf, gleichzeitige Änderungen,
   überholte Begründung, Sicherung). 29 Tests grün, Klickprobe bis zum erneut geöffneten Vermerk.
 - Bewusst offen: gemeinsame Tagesgrenze von 40 Anmeldecodes; Fundstelle des ausgelesenen Preises wird nicht angezeigt.
-- Alte Container auf 194.117.224.100 laufen als Rückweg weiter.
+- Alte Container auf 194.117.224.100 sind angehalten, Rückweg siehe unten.
 
 ## Offen
-- Vereinbarung zur Auftragsverarbeitung mit der Gemeinde: nötig vor dem ersten echten Einkauf, noch kein Text vorhanden.
-- DNS bei All-Inkl auf 194.117.224.135 (Suphi), danach Weiterleitung und alte Container abbauen.
-- dlr-demo.wp-workers.de: behalten oder abschalten (Suphi).
+- Vereinbarung zur Auftragsverarbeitung: Entwurf liegt vor, https://claude.ai/artifact/1SANQSrNheGDSBGbKMLGAZ (Suphi liest und gibt frei). Grundlage CasaManager-AVV 2026-12, Maßnahmen am laufenden Server abgeglichen; keine anwaltliche Prüfung.
+- Rückgabe nach Ziffer 12 (Daten maschinenlesbar plus PDFs) und Löschung einer ganzen Gemeinde gehen nur von Hand auf dem Server, dafür gibt es keinen Knopf.
 - Sicherung zusätzlich auf einen zweiten Server.
+- Weiterleitung und Zertifikate für procurement-ai.de auf 194.117.224.100 abbauen (frühestens 24.12.2026, bis dahin für zwischengespeicherte DNS-Antworten). Danach DNS-Eintrag dlr-demo.wp-workers.de entfernen (Suphi).
+
+## Erledigt am 23.12.2026 abends
+- DNS: @, www, app zeigen auf 194.117.224.135 (TTL 7200), Zertifikat und Seiten dort geprüft.
+- dlr-demo.wp-workers.de abgeschaltet (Antwort 410), Auftrag Suphi. Die fünf Container `procurement-*` sind angehalten, nicht gelöscht; Volumes und Images bestehen.
+- Datenbankauszug und alte nginx-Datei: 194.117.224.100 `/opt/backups/procurement-20261223/vor-abschaltung`. Rückweg: Container starten, `dlr-demo.conf` zurücklegen, nginx neu laden.
