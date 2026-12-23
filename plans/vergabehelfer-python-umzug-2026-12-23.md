@@ -22,12 +22,12 @@ Entwurf: https://claude.ai/artifact/6NHe6PFHWJteBKZ2PQ1DgS (Bau erst nach Suphis
 - Alte Container auf 194.117.224.100 sind angehalten, Rückweg siehe unten.
 
 ## Offen
-- Vereinbarung zur Auftragsverarbeitung: Entwurf liegt vor, https://claude.ai/artifact/1SANQSrNheGDSBGbKMLGAZ (Suphi liest und gibt frei). Grundlage CasaManager-AVV 2026-12, Maßnahmen am laufenden Server abgeglichen; keine anwaltliche Prüfung.
-- Rückgabe nach Ziffer 12 (Daten maschinenlesbar plus PDFs) und Löschung einer ganzen Gemeinde gehen nur von Hand auf dem Server, dafür gibt es keinen Knopf.
-- Sicherung zusätzlich auf einen zweiten Server.
+- Vereinbarung zur Auftragsverarbeitung: von Suphi am 23.12.2026 freigegeben, PDF in `docs/vertrag/`. Keine anwaltliche Prüfung. Versand und Unterschrift durch Suphi.
+- Sicherung zusätzlich auf einen zweiten Server: braucht einen neuen Zugangsschlüssel zwischen den Servern, dafür fehlt Suphis Ja.
 - Weiterleitung und Zertifikate für procurement-ai.de auf 194.117.224.100 abbauen (frühestens 24.12.2026, bis dahin für zwischengespeicherte DNS-Antworten). Danach DNS-Eintrag dlr-demo.wp-workers.de entfernen (Suphi).
 
 ## Erledigt am 23.12.2026 abends
 - DNS: @, www, app zeigen auf 194.117.224.135 (TTL 7200), Zertifikat und Seiten dort geprüft.
 - dlr-demo.wp-workers.de abgeschaltet (Antwort 410), Auftrag Suphi. Die fünf Container `procurement-*` sind angehalten, nicht gelöscht; Volumes und Images bestehen.
 - Datenbankauszug und alte nginx-Datei: 194.117.224.100 `/opt/backups/procurement-20261223/vor-abschaltung`. Rückweg: Container starten, `dlr-demo.conf` zurücklegen, nginx neu laden.
+- Image 20261223-3 live: `gemeinde.py` gibt Daten einer Gemeinde als ZIP heraus und löscht sie vollständig (Vereinbarung Ziffer 12). Gelöschtes wird in der Datenbank überschrieben. 30/30 Tests; live nur Ausgabe und abgelehnte Löschung geprüft.

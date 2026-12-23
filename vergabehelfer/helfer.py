@@ -62,6 +62,8 @@ def db():
     con = sqlite3.connect(DATEN / "helfer.db", timeout=15)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys=ON")
+    # Gelöschtes wird überschrieben, sonst käme es über freie Seiten in jede neue Sicherung.
+    con.execute("PRAGMA secure_delete=ON")
     try:
         with con:
             yield con

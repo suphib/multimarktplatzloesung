@@ -294,6 +294,40 @@ def test_sicherung():
     assert lauf().returncode != 0 and sorted(p for p in ordner.iterdir() if p.suffix == ".db") == vorher
 
 
+def test_gemeinde_ausgeben_und_loeschen(capsys):
+    import json
+    import zipfile
+    import gemeinde
+    a, b = rein("a@example.org"), rein("b@example.org")
+    nr, fremd = einkauf(a)[0], einkauf(b)[0]
+    angebot(a, nr, "Geheimwort-Tischlerei", "7.560,50")
+    with h.db() as con:
+        con.execute("UPDATE angebote SET datei=?,dateiname='x.pdf' WHERE einkauf_id=?", (b"%PDF-Geheimwort-Datei" * 900, nr))
+        con.execute("UPDATE einkaeufe SET vermerk=?,fertig='2026-12-23' WHERE id=?", (b"%PDF-Vermerk", nr))
+    ziel = io.BytesIO()
+    gemeinde.ausgeben(1, ziel)
+    z = zipfile.ZipFile(ziel)
+    daten = json.loads(z.read("daten.json"))
+    assert daten["gemeinde"] == "A-Dorf" and [p["email"] for p in daten["personen"]] == ["a@example.org"]
+    assert [e["nummer"] for e in daten["einkaeufe"]] == [nr] and daten["einkaeufe"][0]["angelegt_von"] == "Person A-Dorf"
+    zeile = daten["einkaeufe"][0]["angebote"][0]
+    assert zeile["preis_netto_euro"] == "7560.50" and z.read(zeile["datei"]).startswith(b"%PDF-Geheimwort")
+    assert z.read(daten["einkaeufe"][0]["vermerk"]) == b"%PDF-Vermerk"
+
+    for nummer, name in ((1, "B-Dorf"), (3, "Betreiber"), (99, "A-Dorf")):
+        with pytest.raises(SystemExit):
+            gemeinde.loeschen(nummer, name)
+    assert a.get(f"/einkauf/{nr}/vermerk.pdf").status_code == 200
+    gemeinde.loeschen(1, "A-Dorf")
+    assert "1 Einkäufen" in capsys.readouterr().out
+    assert a.get("/").status_code == 302 and b.get(f"/einkauf/{fremd}/angebote").status_code == 200
+    with h.db() as con:
+        assert not con.execute("SELECT 1 FROM angebote WHERE einkauf_id=?", (nr,)).fetchone()
+        assert not con.execute("PRAGMA foreign_key_check").fetchall()
+    for datei in Path(os.environ["DATEN"]).glob("helfer.db*"):
+        assert b"Geheimwort" not in datei.read_bytes()
+
+
 def test_gleichzeitig_aendern_und_abschliessen():
     b = rein("a@example.org")
     for _ in range(6):
