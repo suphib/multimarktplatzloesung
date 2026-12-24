@@ -15,7 +15,7 @@ services:
     pids_limit: 96
     tmpfs: ["/tmp:size=67108864,mode=1777"]
     env_file: [helfer.env]
-    volumes: ["./data:/data", "/var/www/certbot/.vergabehelfer:/run/helfer"]
+    volumes: ["./data:/data", "/var/www/certbot/.vergabehelfer:/run/helfer", "./leitung:/leitung"]
     logging: {driver: json-file, options: {max-size: 5m, max-file: "3"}}
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(4); s.connect('/run/helfer/web.sock'); s.sendall(b'GET /status HTTP/1.0\\r\\n\\r\\n'); raise SystemExit(b' 200 ' not in s.recv(64))"]
@@ -23,3 +23,21 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+  # Nur im eigenen Testbetrieb: Brücke zum ChatGPT-Abo. Startet nur mit COMPOSE_PROFILES=abo in .env.
+  abo:
+    profiles: [abo]
+    image: ${ABO_IMAGE:-vergabehelfer-abo:0}
+    container_name: vergabehelfer-abo
+    user: "10005:101"
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 1
+    pids_limit: 200
+    tmpfs: ["/tmp:size=134217728,mode=1777"]
+    volumes: ["./anmeldung:/anmeldung", "./leitung:/leitung"]
+    logging: {driver: json-file, options: {max-size: 2m, max-file: "2"}}
