@@ -42,10 +42,23 @@ Leistungsbeschreibung, Bestellschreiben, Verträge und Fristen, Rechnung (PDF, X
 - AVV (EU statt Deutschland) und Nutzungsbedingungen für den Test: Entwürfe bei Suphi zum Lesen, noch nicht verwenden.
 - Stufe 2: Entwurf liegt im Design-Artifact auf der Seite „Stufe 2“ (Anfrage, Bestellung, Rechnung prüfen, Kasse und Zahlungen, Vertrag, Bestellschreiben). Wartet auf Suphis Ja, noch nichts gebaut.
 
-## Stand 24.12.2026, vormittags: Stufe 2 gebaut, noch nicht live
+## Stand 24.12.2026, vormittags: Stufe 2 gebaut
 
 - Freigabe Suphi: „los, A und B ja“. Zweig `ausbau-stufe-2`: Anfrage, Bestellung, Rechnung prüfen, Kasse und Kontoauszug, Verträge.
 - Rechnungen, Kasse und Verträge sind je Gemeinde gesperrt, bis die Vereinbarung zur Auftragsverarbeitung ergänzt ist (Suphis Ja nötig). Anfrage und Bestellung hat jede Gemeinde.
 - Klickprobe mit erfundenen Daten an Rechner und Handybreite bestanden. Umstellung und Rückweg an einer Wegwerf-Kopie der Datenbank geprobt.
 - Nicht im Browser geprüft: die einzelnen Rollen und die Freischaltung durch den Betreiber (nur Tests).
-- Offen vor dem Ausrollen: unabhängige Prüfung, danach voller Testlauf im Container.
+
+## Stand 24.12.2026, 10:17 Uhr: Stufe 2 live
+
+- Image `20261224-4`, 96 Tests im Container, danach Startseite, Anmeldung, Sperre, MCP und Datenbank geprüft. Sicherung davor: `/opt/backups/vergabehelfer-vor-stufe2-20261224/`. Rückweg: `.env.vorher` (Image `-3` läuft mit der erweiterten Datenbank).
+- Unabhängige Prüfung (Opus): 19 Befunde. Behoben: 1 bis 7, 10, 11, 13 bis 19, aus 9 Währung und Zahlbetrag null. Neu seitdem: Tabelle `erledigt` (nur Prüfsummen zugeordneter Buchungen).
+
+### Vor der ersten Freischaltung von Rechnungen, Kasse und Verträgen
+- Vereinbarung zur Auftragsverarbeitung ergänzen (Suphis Ja).
+- „Von der Kasse zurück“ mit Grund; berichtigte Rechnung mit gleicher Nummer und Sammelrechnung für zwei Einkäufe mit Begründung und zweiter Person zulassen (Befund 8). Neue Knöpfe, deshalb zuerst Entwurf.
+- Schlussrechnung mit abgezogenem Abschlag erkennen oder abfragen (Befund 9). Entwurf nötig.
+
+### Für alle, bei Gelegenheit
+- „Bestellt am“ abfragen und das heruntergeladene Schreiben behalten; heute gilt immer der Tag des Vermerkens (Befund 12). Entwurf nötig.
+- Bekannte Grenze: Eine mit „Gehört nicht dazu“ verworfene Buchung kommt nicht wieder. Die Rechnung lässt sich dann von Hand als bezahlt vermerken.
