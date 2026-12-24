@@ -69,7 +69,7 @@ Leistungsbeschreibung, Bestellschreiben, Verträge und Fristen, Rechnung (PDF, X
 - Rechnungen: Sammelrechnung, gleiche Nummer mit Begründung und zweiter Person, Schlussrechnung mit einzeln wählbaren früheren Beträgen, „Von der Kasse zurück“ mit Grund und Hinweis gegen Doppelzahlung, „Bestellt am“ wählbar. Unabhängige Prüfung (Opus) mit neun Befunden, alle bearbeitet.
 - Offene Punkte aus Stufe 1 erledigt: 8 (Lockern der Freigaberegel gilt erst nach Bestätigung durch eine zweite Person; gibt es keine, sofort und im Verlauf sichtbar), 19 (Adresse mit anderer Endung nur mit ausdrücklichem Haken, steht im Verlauf), 21 (Schreibsperre beim Anlegen der Spielwiese von 2,5 auf 1,5 Sekunden, Vermerke entstehen vorher).
 - Website: echte Bilder aus dem Programm mit erfundenen Daten (`static/bilder/`, eigene Fassung fürs Handy). Kasse und Verträge kommen darin nicht vor.
-- Rückweg an einer Kopie der Datenbank geprüft: Image `-5` läuft mit der erweiterten Datenbank von `-6`. Mit `-7` und `-8` kamen nur vier Spalten dazu, nicht erneut geprobt.
+- Rückweg an einer Kopie der Datenbank geprüft: Image `-5` läuft mit der erweiterten Datenbank von `-6`. Image `-6` läuft mit der Datenbank von `-8`, ebenfalls geprobt.
 - Vertragsentwurf `docs/vertrag/avv-zusatz-rechnungen-entwurf.html` (PDF daneben) für Rechnungen, Kasse und Verträge. Hauptvereinbarung an zwei Stellen ergänzt (Anfragen und Bestellungen, Ergänzen der Anforderungen durch KI). Beides wartet auf Suphis Ja.
 
 ### Bei Suphi
