@@ -13,7 +13,7 @@
 {% elif not v %}<p>Die Angaben zu dieser Rechnung fehlen noch. Datei: <a href="{{ url_for('rechnung_datei',r_nr=r.id) }}">{{ r.dateiname }}</a></p>
 {% else %}<div class="zwei"><section class="stapel"><table class="tabelle"><thead><tr><td></td><th scope="col">Bestellt</th><th scope="col">Rechnung</th></tr></thead><tbody>
 <tr><th scope="row">Ohne Umsatzsteuer</th><td>{{ a.preis|genau }}</td><td>{% if v.mehr %}<strong>{{ r.netto|genau }}</strong>{% else %}{{ r.netto|genau }}{% endif %}</td></tr>
-{% if v.abzug %}<tr><th scope="row">Davon schon berechnet</th><td></td><td>− {{ v.abzug|genau }}</td></tr><tr><th scope="row">Neu in dieser Rechnung</th><td></td><td><strong>{{ (r.netto-v.abzug)|genau }}</strong></td></tr>{% endif %}
+{% if v.abzug %}<tr><th scope="row">Davon schon berechnet</th><td></td><td>−{{ v.abzug|genau }}</td></tr><tr><th scope="row">Neu in dieser Rechnung</th><td></td><td><strong>{{ (r.netto-v.abzug)|genau }}</strong></td></tr>{% endif %}
 {% if v.frueher %}<tr><th scope="row">Mit früheren Rechnungen</th><td></td><td>{{ v.gesamt|genau }}</td></tr>{% endif %}
 <tr><th scope="row">Umsatzsteuer</th><td>{{ v.steuer|genau }}</td><td>{{ r.steuer|genau }}</td></tr>
 <tr><th scope="row">Zu zahlen</th><td>{{ (a.preis+v.steuer)|genau }}</td><td>{{ r.zahlbetrag|genau }}</td></tr>
