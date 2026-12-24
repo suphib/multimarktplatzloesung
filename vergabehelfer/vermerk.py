@@ -9,7 +9,7 @@ from regeln import ARTEN, GRUNDLAGE, STAND, grenze
 SCHRIFT = Path(__file__).parent / "schrift"
 
 
-def erstellen(gemeinde, person, e, angebote, gewaehlt, zeit, euro):
+def erstellen(gemeinde, person, e, angebote, gewaehlt, zeit, euro, freigabe=None):
     pdf = FPDF(format="A4")
     pdf.set_margins(22, 20, 22)
     pdf.set_auto_page_break(True, 20)
@@ -52,5 +52,5 @@ def erstellen(gemeinde, person, e, angebote, gewaehlt, zeit, euro):
     pdf.set_xy(22, y + 1)
     pdf.multi_cell(76, 5, f"Datum, bearbeitet von {person}", align="L")
     pdf.set_xy(112, y + 1)
-    pdf.multi_cell(76, 5, "Datum, freigegeben von", align="L")
+    pdf.multi_cell(76, 5, f"Freigegeben im Vergabehelfer am {tag} von {freigabe}" if freigabe else "Datum, freigegeben von", align="L")
     return bytes(pdf.output())

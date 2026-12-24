@@ -3,6 +3,7 @@ import os
 
 import helfer
 import website
+import auswertung, assistent, einstellungen, mcp  # noqa: E401,F401  melden ihre Seiten beim Helfer an
 
 HELFER = os.environ.get("HELFER_HOST", "app.procurement-ai.de")
 

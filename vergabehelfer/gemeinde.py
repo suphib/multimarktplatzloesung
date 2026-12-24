@@ -24,7 +24,7 @@ def ausgeben(nr, ziel):
     with h.db() as con:
         con.execute("BEGIN")
         m = lesen(con, nr)
-        personen = con.execute("SELECT id,name,email,aktiv FROM nutzer WHERE gemeinde_id=? ORDER BY id", (nr,)).fetchall()
+        personen = con.execute("SELECT id,name,email,aktiv,rolle FROM nutzer WHERE gemeinde_id=? ORDER BY id", (nr,)).fetchall()
         namen = {p["id"]: p["name"] for p in personen}
         einkaeufe = []
         with zipfile.ZipFile(ziel, "w", zipfile.ZIP_DEFLATED) as z:
@@ -41,10 +41,14 @@ def ausgeben(nr, ziel):
                     z.writestr(blatt, e["vermerk"])
                 einkaeufe.append({"nummer": e["id"], "bedarf": e["bedarf"], "art": e["art"], "schaetzwert_netto_euro": euro(e["wert"]), "begruendung": e["begruendung"],
                                   "wechsel_bestaetigt": bool(e["wechsel"]), "ausland_bestaetigt": bool(e["ausland"]), "angelegt_von": namen.get(e["von"]),
-                                  "angelegt_am": e["erstellt"], "vermerk_am": e["fertig"], "vermerk": blatt, "vermerk_pruefsumme_sha256": e["pruefsumme"], "angebote": angebote})
+                                  "angelegt_am": e["erstellt"], "warengruppe": e["warengruppe"], "nachgetragen": bool(e["nachgetragen"]), "auftrag_am": e["auftrag_am"],
+                                  "eingereicht_am": e["eingereicht"], "eingereicht_von": namen.get(e["eingereicht_von"]), "freigegeben_von": namen.get(e["freigegeben_von"]), "hinweis": e["hinweis"], "vermerk_am": e["fertig"], "vermerk": blatt, "vermerk_pruefsumme_sha256": e["pruefsumme"], "angebote": angebote})
+            protokoll = [{"zeit": p["zeit"], "person": namen.get(p["nutzer_id"]), "weg": p["weg"], "was": p["was"], "einkauf": p["einkauf_id"]}
+                         for p in con.execute("SELECT * FROM protokoll WHERE gemeinde_id=? ORDER BY id", (nr,))]
             z.writestr("daten.json", json.dumps({
                 "gemeinde": m["name"], "angelegt_am": m["erstellt"], "test_bis": m["test_bis"], "ausgegeben_am": date.today().isoformat(),
-                "personen": [{"name": p["name"], "email": p["email"], "zugang_aktiv": bool(p["aktiv"])} for p in personen], "einkaeufe": einkaeufe}, ensure_ascii=False, indent=2))
+                "personen": [{"name": p["name"], "email": p["email"], "zugang_aktiv": bool(p["aktiv"]), "aufgabe": h.ROLLEN.get(p["rolle"])} for p in personen], "einkaeufe": einkaeufe,
+                "freigabe_ab_netto_euro": euro(m["freigabe_ab"]), "mindest_angebote": m["mindest_angebote"], "eigene_ki_erlaubt": bool(m["ki_extern"]), "protokoll": protokoll}, ensure_ascii=False, indent=2))
 
 
 def loeschen(nr, name):
@@ -55,7 +59,10 @@ def loeschen(nr, name):
             sys.exit("Der Name passt nicht zur Nummer. Es wurde nichts gelöscht.")
         if any(p["email"] in h.BETREIBER for p in con.execute("SELECT email FROM nutzer WHERE gemeinde_id=?", (nr,))):
             sys.exit("Hier ist ein Betreiber angemeldet. Es wurde nichts gelöscht.")
-        con.execute("DELETE FROM sitzungen WHERE nutzer_id IN (SELECT id FROM nutzer WHERE gemeinde_id=?)", (nr,))
+        for tabelle in ("sitzungen", "zugaenge", "freischaltungen"):
+            con.execute(f"DELETE FROM {tabelle} WHERE nutzer_id IN (SELECT id FROM nutzer WHERE gemeinde_id=?)", (nr,))
+        for tabelle in ("protokoll", "ki_nutzung"):
+            con.execute(f"DELETE FROM {tabelle} WHERE gemeinde_id=?", (nr,))
         con.execute("DELETE FROM codes WHERE email IN (SELECT email FROM nutzer WHERE gemeinde_id=?)", (nr,))
         zahl = con.execute("DELETE FROM einkaeufe WHERE gemeinde_id=?", (nr,)).rowcount
         con.execute("DELETE FROM nutzer WHERE gemeinde_id=?", (nr,))
