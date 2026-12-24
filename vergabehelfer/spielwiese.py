@@ -41,7 +41,7 @@ def beispiel_pdf():
     return bytes(pdf.output())
 
 
-def beispiel_rechnung(anbieter, nummer, netto, tag, faellig, bedarf, nr):
+def beispiel_rechnung(anbieter, nummer, netto, tag, faellig, bedarf, nr, gezahlt=0):
     """E-Rechnung wie von einem Anbieter: PDF zum Ansehen, die Werte stecken als XML darin."""
     steuer = round(netto * 0.19)
     betrag = lambda c: f"{c // 100}.{c % 100:02d}"  # noqa: E731
@@ -50,13 +50,13 @@ def beispiel_rechnung(anbieter, nummer, netto, tag, faellig, bedarf, nr):
            "<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode><cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode><cac:AccountingSupplierParty><cac:Party><cac:PartyLegalEntity>"
            f"<cbc:RegistrationName>{escape(anbieter)}</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>"
            f'<cac:TaxTotal><cbc:TaxAmount currencyID="EUR">{betrag(steuer)}</cbc:TaxAmount></cac:TaxTotal><cac:LegalMonetaryTotal><cbc:TaxExclusiveAmount currencyID="EUR">{betrag(netto)}</cbc:TaxExclusiveAmount>'
-           f'<cbc:TaxInclusiveAmount currencyID="EUR">{betrag(netto + steuer)}</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="EUR">{betrag(netto + steuer)}</cbc:PayableAmount></cac:LegalMonetaryTotal></Invoice>')
+           f'<cbc:TaxInclusiveAmount currencyID="EUR">{betrag(netto + steuer)}</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="EUR">{betrag(netto + steuer - gezahlt)}</cbc:PayableAmount></cac:LegalMonetaryTotal></Invoice>')
     pdf = briefe.Brief("Rechnung")
     pdf.absatz(anbieter, "B", 16)
     pdf.absatz("Musterweg 1, 00000 Musterstadt")
     pdf.absatz(f"Rechnung {nummer} (erfunden, nur zum Üben)", "B", 14, 12)
     pdf.angaben([("An", ORT), ("Rechnungsdatum", h.datum(tag)), ("Leistung", bedarf), ("Einkauf Nr.", str(nr)), ("Ohne Umsatzsteuer", briefe.genau(netto)), ("Umsatzsteuer 19 %", briefe.genau(steuer)),
-                 ("Zu zahlen", briefe.genau(netto + steuer)), ("Fällig am", h.datum(faellig))])
+                 *([("Schon gezahlt", briefe.genau(gezahlt))] if gezahlt else []), ("Zu zahlen", briefe.genau(netto + steuer - gezahlt)), ("Fällig am", h.datum(faellig))])
     pdf.embed_file(bytes=xml.encode(), basename="xrechnung.xml")
     return bytes(pdf.output())
 
@@ -106,7 +106,13 @@ def faelle():
              grund="Es wurden 3 Angebote verglichen. Reifen Beispiel hat mit 2.480 € den niedrigsten Preis angeboten.", bestellt=1, rechnung=261000),
         dict(bedarf="Sechs Bürostühle für das Bürgerbüro", wert=200000, gruppe="39", uebung="Die Rechnung ist bestätigt. Unter „Kasse“ geben Sie sie weiter und ordnen danach die Zahlung aus dem Kontoauszug zu.",
              angebote=[("Stuhlwerk Beispiel", 189000, "2 Wochen", 1), ("Sitzgut Muster", 194000, "1 Woche", 1), ("Kontor West", 201500, "3 Wochen", 1)], wahl=0, fertig=25,
-             grund="Es wurden 3 Angebote verglichen. Stuhlwerk Beispiel hat mit 1.890 € den niedrigsten Preis angeboten.", bestellt=1, rechnung=189000, bestaetigt=1),
+             grund="Es wurden 3 Angebote verglichen. Stuhlwerk Beispiel hat mit 1.890 € den niedrigsten Preis angeboten.", bestellt=1, rechnung=189000, bestaetigt=1, sammel=1),
+        dict(bedarf="Vier Rollcontainer für das Bürgerbüro", wert=90000, gruppe="39", uebung="Sammelrechnung: Dieselbe Rechnungsnummer liegt schon bei den Bürostühlen. Begründen Sie, warum sie nicht doppelt ist. Karl gibt sie frei.",
+             angebote=[("Stuhlwerk Beispiel", 76000, "2 Wochen", 1), ("Sitzgut Muster", 81000, "1 Woche", 1), ("Kontor West", 84500, "3 Wochen", 1)], wahl=0, fertig=25,
+             grund="Es wurden 3 Angebote verglichen. Stuhlwerk Beispiel hat mit 760 € den niedrigsten Preis angeboten.", bestellt=1, rechnung=76000, sammel=1),
+        dict(bedarf="Neuer Bodenbelag für zwei Gruppenräume im Kindergarten", wert=850000, gruppe="44", uebung="Schlussrechnung: 3.000 € wurden schon als Abschlag berechnet und bezahlt. Die neue Rechnung nennt den ganzen Auftrag. Ziehen Sie den Abschlag ab.",
+             angebote=[("Bodenleger Beispiel", 820000, "3 Wochen", 1), ("Raum Muster", 845000, "5 Wochen", 1), ("Belag Probe", 871000, "2 Wochen", 1)], wahl=0, fertig=40,
+             grund="Es wurden 3 Angebote verglichen. Bodenleger Beispiel hat mit 8.200 € den niedrigsten Preis angeboten.", bestellt=1, abschlag=300000, rechnung=820000),
         dict(bedarf="Spülmaschine für das Feuerwehrhaus", wert=150000, gruppe="39", uebung="Bestellt, die Rechnung fehlt noch. Laden Sie unter „Rechnung“ die Beispielrechnung herunter und wieder hoch.",
              angebote=[("Küchentechnik Beispiel", 142000, "1 Woche", 1), ("Gastro Muster", 148000, "2 Wochen", 1), ("Hausgeräte Probe", 155000, "4 Tage", 1)], wahl=0, fertig=15,
              grund="Es wurden 3 Angebote verglichen. Küchentechnik Beispiel hat mit 1.420 € den niedrigsten Preis angeboten.", bestellt=1),
@@ -179,14 +185,23 @@ def nachher(con, m, anna, karl, nr, f, notiz):
     notiz(nr, anna, "Als bestellt vermerkt", zeit)
     if "rechnung" not in f:
         return
-    netto, steuer, nummer = f["rechnung"], round(f["rechnung"] * 0.19), f"RE-{bestellt.year}-{nr}"
     faellig = (date.today() + timedelta(days=14)).isoformat()
-    con.execute("INSERT INTO rechnungen (gemeinde_id,einkauf_id,anbieter,nummer,datum,faellig,netto,steuer,zahlbetrag,quelle,geprueft,dateiname,datei,von,erstellt,bestaetigt,bestaetigt_von) VALUES (?,?,?,?,?,?,?,?,?,'erechnung',1,?,?,?,?,?,?)",
-                (m, nr, anbieter, nummer, bestellt.isoformat(), faellig, netto, steuer, netto + steuer, f"Rechnung-{nr}.pdf", beispiel_rechnung(anbieter, nummer, netto, bestellt.isoformat(), faellig, f["bedarf"], nr), anna, zeit,
-                 zeit if f.get("bestaetigt") else None, anna if f.get("bestaetigt") else None))
-    notiz(nr, anna, "Rechnung hinzugefügt", zeit)
-    if f.get("bestaetigt"):
-        notiz(nr, anna, f"Rechnung {nummer} bestätigt", zeit)
+
+    def rechnung(nummer, netto, stand="", gezahlt=0):
+        steuer = round(netto * 0.19)
+        zahlen, fertig, bezahlt = netto + steuer - gezahlt, stand in ("bestaetigt", "bezahlt"), stand == "bezahlt"
+        con.execute("INSERT INTO rechnungen (gemeinde_id,einkauf_id,anbieter,nummer,datum,faellig,netto,steuer,zahlbetrag,quelle,geprueft,dateiname,datei,von,erstellt,bestaetigt,bestaetigt_von,bezahlt_am,bezahlt) VALUES (?,?,?,?,?,?,?,?,?,'erechnung',1,?,?,?,?,?,?,?,?)",
+                    (m, nr, anbieter, nummer, bestellt.isoformat(), faellig, netto, steuer, zahlen, f"Rechnung-{nummer}.pdf", beispiel_rechnung(anbieter, nummer, netto, bestellt.isoformat(), faellig, f["bedarf"], nr, gezahlt), anna, zeit,
+                     zeit if fertig else None, anna if fertig else None, zeit[:10] if bezahlt else None, zahlen if bezahlt else None))
+        notiz(nr, anna, "Rechnung hinzugefügt", zeit)
+        if fertig:
+            notiz(nr, anna, f"Rechnung {nummer} bestätigt", zeit)
+        if bezahlt:
+            notiz(nr, anna, f"Rechnung {nummer} als bezahlt vermerkt", zeit)
+        return zahlen
+
+    gezahlt = rechnung(f"RE-{bestellt.year}-{nr}-A", f["abschlag"], "bezahlt") if f.get("abschlag") else 0
+    rechnung(f"RE-{bestellt.year}-S1" if f.get("sammel") else f"RE-{bestellt.year}-{nr}", f["rechnung"], "bestaetigt" if f.get("bestaetigt") else "", gezahlt)
 
 
 @h.app.post("/spielwiese")

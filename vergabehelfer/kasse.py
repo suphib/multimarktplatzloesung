@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 
 from flask import abort, g, redirect, render_template, request, send_file, url_for
 
+import briefe
 import erechnung
 import helfer as h
 import rechnungen
@@ -40,7 +41,7 @@ def seite(con, fehler="", stand=200):
     auszug = con.execute("SELECT * FROM auszuege WHERE gemeinde_id=? ORDER BY id DESC LIMIT 1", (gemeinde,)).fetchone()
     offen = unbezahlt(con)
     uebergaben = con.execute("SELECT u.*,n.name,(SELECT count(*) FROM rechnungen WHERE uebergabe_id=u.id) AS zahl FROM uebergaben u LEFT JOIN nutzer n ON n.id=u.von WHERE u.gemeinde_id=? ORDER BY u.id DESC LIMIT 20", (gemeinde,)).fetchall()
-    return render_template("kasse.html", bereit=zur_uebergabe, spaeter=spaeter, offen=offen, uebergeben=[r for r in offen if r["uebergabe_id"]], auszug=auszug, uebergaben=uebergaben, neu=request.args.get("neu", type=int),
+    return render_template("kasse.html", bereit=zur_uebergabe, spaeter=spaeter, offen=offen, uebergeben=[r for r in offen if r["uebergabe_id"]], auszug=auszug, uebergaben=uebergaben, zurueck=con.execute("SELECT r.*,n.name FROM rueckgaben r JOIN uebergaben u ON u.id=r.uebergabe_id LEFT JOIN nutzer n ON n.id=r.von WHERE u.gemeinde_id=? ORDER BY r.id", (gemeinde,)).fetchall(), neu=request.args.get("neu", type=int),
                            buchungen=con.execute("SELECT * FROM buchungen WHERE gemeinde_id=? ORDER BY rechnung_id IS NULL,tag,id", (gemeinde,)).fetchall(), nach_nr={r["id"]: r for r in offen}, fehler=fehler), stand
 
 
@@ -75,7 +76,7 @@ def uebergabe_zip(u_nr):
     ziel, tabelle = io.BytesIO(), io.StringIO()
     w = csv.writer(tabelle, delimiter=";", lineterminator="\r\n")
     w.writerow(["Einkauf Nr.", "Rechnung von", "Rechnungsnummer", "Rechnungsdatum", "Fällig am", "Ohne Umsatzsteuer in Euro", "Umsatzsteuer in Euro", "Zu zahlen in Euro", "Mehr als bestellt in Euro", "Begründung",
-                "Bestätigt am", "Bestätigt von", "Freigegeben von", "Beleg", "Prüfung"])
+                "Bestätigt am", "Bestätigt von", "Freigegeben von", "Beleg", "Prüfung", "Hinweis"])
     with h.db() as con:
         u = con.execute("SELECT * FROM uebergaben WHERE id=? AND gemeinde_id=?", (u_nr, g.nutzer["gemeinde_id"])).fetchone() or abort(404)
         with zipfile.ZipFile(ziel, "w", zipfile.ZIP_DEFLATED) as z:
@@ -85,7 +86,8 @@ def uebergabe_zip(u_nr):
                 z.writestr(beleg, con.execute("SELECT datei FROM rechnungen WHERE id=?", (r["id"],)).fetchone()[0])
                 z.writestr(pruefung, rechnungen.blatt(con, r))
                 w.writerow([r["einkauf_id"], zelle(r["anbieter"]), zelle(r["nummer"]), h.datum(r["datum"]), h.datum(r["faellig"]), *(f"{x // 100},{x % 100:02d}" for x in (r["netto"], r["steuer"], r["zahlbetrag"], r["mehr"])),
-                            zelle(r["begruendung"]), h.datum(r["bestaetigt"]), zelle(r["person"]), zelle(r["freigabe"]), beleg, pruefung])
+                            zelle(r["begruendung"]), h.datum(r["bestaetigt"]), zelle(r["person"]), zelle(r["freigabe"]), beleg, pruefung,
+                            zelle(". ".join(x for x in (rechnungen.GLEICHE.get(r["gleiche"], ""), f"Enthält {briefe.genau(r['abzug'])} aus früheren Rechnungen, schon abgezogen" if r["abzug"] else "") if x))])
             z.writestr("Rechnungen.csv", "\ufeff" + tabelle.getvalue())
     ziel.seek(0)
     return send_file(ziel, mimetype="application/zip", as_attachment=True, download_name=f"Uebergabe-Kasse-{u['erstellt'][:10]}-{u_nr}.zip")

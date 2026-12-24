@@ -80,6 +80,8 @@ CREATE TABLE IF NOT EXISTS vertraege (id INTEGER PRIMARY KEY AUTOINCREMENT, geme
   fassung INTEGER NOT NULL DEFAULT 0, gekuendigt TEXT, gekuendigt_zum TEXT, geprueft_bis TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS erledigt (gemeinde_id INTEGER NOT NULL REFERENCES gemeinden(id) ON DELETE CASCADE, kennung TEXT NOT NULL, rechnung_id INTEGER REFERENCES rechnungen(id) ON DELETE CASCADE,
   PRIMARY KEY (gemeinde_id, kennung));
+CREATE TABLE IF NOT EXISTS rueckgaben (id INTEGER PRIMARY KEY AUTOINCREMENT, uebergabe_id INTEGER NOT NULL REFERENCES uebergaben(id) ON DELETE CASCADE, rechnung_id INTEGER REFERENCES rechnungen(id) ON DELETE SET NULL,
+  einkauf_id INTEGER NOT NULL, anbieter TEXT NOT NULL, nummer TEXT NOT NULL, zahlbetrag INTEGER NOT NULL, grund TEXT NOT NULL, von INTEGER NOT NULL, erstellt TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS rechnungen_einkauf ON rechnungen(gemeinde_id, einkauf_id);
 CREATE INDEX IF NOT EXISTS protokoll_einkauf ON protokoll(gemeinde_id, einkauf_id);
 CREATE INDEX IF NOT EXISTS zugriffe_zeit ON zugriffe(art, zeit);
@@ -97,6 +99,9 @@ SPALTEN = {
     "einkaeufe": {"warengruppe": "TEXT NOT NULL DEFAULT ''", "eingereicht": "TEXT", "eingereicht_von": "INTEGER REFERENCES nutzer(id)", "freigegeben_von": "INTEGER REFERENCES nutzer(id)",
                   "hinweis": "TEXT NOT NULL DEFAULT ''", "nachgetragen": "INTEGER NOT NULL DEFAULT 0", "auftrag_am": "TEXT", "uebung": "TEXT NOT NULL DEFAULT ''",
                   "ki_werte": "INTEGER NOT NULL DEFAULT 0", "ki_text": "INTEGER NOT NULL DEFAULT 0"},
+    "bestellungen": {"schreiben_vom": "TEXT NOT NULL DEFAULT ''"},
+    # abzug: Betrag früherer Rechnungen, den eine Schlussrechnung noch einmal nennt.
+    "rechnungen": {"abzug": "INTEGER NOT NULL DEFAULT 0", "gleiche": "TEXT NOT NULL DEFAULT ''", "gleich_grund": "TEXT NOT NULL DEFAULT ''"},
 }
 ROLLEN = {"bearbeiten": "Einkäufe bearbeiten", "freigeben": "Bearbeiten und freigeben", "leiten": "Freigeben, Regeln und Personen verwalten", "pruefen": "Nur lesen, für die Prüfung"}
 
@@ -143,7 +148,7 @@ def start():
 
 
 GEHEIM = start()
-VERSION = hashlib.sha256(b"".join((Path(__file__).parent / "static" / n).read_bytes() for n in ("stil.css", "web.css", "bedarf.js", "anfrage.js"))).hexdigest()[:10]
+VERSION = hashlib.sha256(b"".join((Path(__file__).parent / "static" / n).read_bytes() for n in ("stil.css", "web.css", "app.css", "bedarf.js", "anfrage.js"))).hexdigest()[:10]
 
 
 def digest(wert):
@@ -337,6 +342,16 @@ def stand_von(e):
     return "Nachgetragen" if e["nachgetragen"] else "Vermerk fertig" if e["fertig"] else "Wartet auf Freigabe" if e["eingereicht"] else "Zurückgegeben" if e["hinweis"] else "In Arbeit"
 
 
+def stand_art(text):
+    """Farbe zum Stand. Der Text steht immer dabei."""
+    t = text.casefold()
+    if any(w in t for w in ("zurückgegeben", "verstrichen")):
+        return "halt"
+    if any(w in t for w in ("vermerk fertig", "bestellt", "bezahlt", "bestätigt", "an die kasse übergeben")):
+        return "gut"
+    return "warten" if any(w in t for w in ("wartet", "prüfen", "fehlen", "kündigen", "läuft aus", "übergeben", "zuordnen", "freigeben")) else ""
+
+
 def einkauf_lesen(con, nr):
     return con.execute("SELECT * FROM einkaeufe WHERE id=? AND gemeinde_id=?", (nr, g.nutzer["gemeinde_id"])).fetchone() or abort(404)
 
@@ -351,7 +366,7 @@ def ueber_grenze(e, preis=None):
 
 @app.context_processor
 def allgemein():
-    return {"version": VERSION, "seite_von": seite_von, "stand_von": stand_von, "gruppen": GRUPPEN, "rollen": ROLLEN, "arten": ARTEN, "spiel_personen": SPIEL_PERSONEN}
+    return {"version": VERSION, "seite_von": seite_von, "stand_von": stand_von, "stand_art": stand_art, "gruppen": GRUPPEN, "rollen": ROLLEN, "arten": ARTEN, "spiel_personen": SPIEL_PERSONEN}
 
 
 @app.get("/status")
@@ -437,6 +452,7 @@ def abmelden():
 
 # Andere Module melden hier an, was auf der Startseite steht: offene Aufgaben und der Stand nach dem Vermerk.
 AUFGABEN, STAENDE = [], []
+JE_SEITE = 30
 
 
 @app.get("/")
@@ -450,7 +466,14 @@ def uebersicht():
         aufgaben = sorted((a for quelle in AUFGABEN for a in quelle(con)), key=lambda a: a["tag"]) if g.schreiben else []
         staende = {nr: s for quelle in STAENDE for nr, s in quelle(con).items()}
     wartet = [e for e in liste if e["eingereicht"] and not e["fertig"] and darf_freigeben(e)]
-    return render_template("uebersicht.html", liste=liste, wartet=wartet, rest=rest, ki_weg=ki_weg, aufgaben=aufgaben, staende=staende)
+    lage = {"arbeit": [e for e in liste if not e["fertig"] and not e["eingereicht"]], "freigabe": [e for e in liste if e["eingereicht"] and not e["fertig"]], "fertig": [e for e in liste if e["fertig"]]}
+    jahr, zeige, suche = date.today().year, request.args.get("zeige", ""), sauber(request.args.get("suche", ""), 100)
+    zeige = zeige if zeige in lage else ""
+    worte = suche.casefold().split()
+    treffer = [e for e in lage.get(zeige, liste) if all(w in f"{e['id']} {e['bedarf']} {e['anbieter'] or ''}".casefold() for w in worte)]
+    sichtbar = treffer if request.args.get("alles") else treffer[:JE_SEITE]
+    return render_template("uebersicht.html", liste=sichtbar, mehr=len(treffer) - len(sichtbar), alle=len(liste), zahl={k: len(v) for k, v in lage.items()}, zeige=zeige, suche=suche, jahr=jahr,
+                           vergeben=sum(e["preis"] for e in lage["fertig"] if (e["auftrag_am"] or e["fertig"])[:4] == str(jahr)), wartet=wartet, rest=rest, ki_weg=ki_weg, aufgaben=aufgaben, staende=staende)
 
 
 def einkaeufe_liste(con):
@@ -837,7 +860,7 @@ def schritt_freigabe(nr):
             else:
                 abort(400)
         historie = verlauf(con, nr)
-    return render_template("freigabe.html", e=e, a=a, liste=liste, person=person, darf=darf, eigen=eigen, historie=historie, fehler=fehler), 400 if fehler else 200
+    return render_template("freigabe.html", e=e, a=a, liste=liste, person=person, darf=darf, eigen=eigen, historie=historie, schritt=4, fehler=fehler), 400 if fehler else 200
 
 
 @app.get("/einkauf/<int:nr>/vermerk")

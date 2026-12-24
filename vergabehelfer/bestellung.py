@@ -1,6 +1,6 @@
 """Vor den Angeboten: Anfrage an Anbieter. Nach dem Vermerk: Bestellschreiben. Verschickt wird beides von der Gemeinde selbst."""
 import hashlib
-from datetime import date, datetime
+from datetime import date
 from functools import wraps
 from io import BytesIO
 
@@ -120,7 +120,7 @@ def bestellung_lesen(con, e):
     a = con.execute("SELECT liefern_bis FROM anfragen WHERE einkauf_id=?", (e["id"],)).fetchone()
     letzte = con.execute("SELECT b.lieferadresse FROM bestellungen b JOIN einkaeufe e ON e.id=b.einkauf_id WHERE e.gemeinde_id=? AND b.lieferadresse<>'' ORDER BY e.id DESC LIMIT 1", (e["gemeinde_id"],)).fetchone()
     return {"anschrift": gewaehlt(con, e)["anbieter"], "angebot_vom": "", "liefern_bis": a["liefern_bis"] if a else "", "bestellt": None, "bestellt_von": None, "schreiben": None,
-            "lieferadresse": letzte["lieferadresse"] if letzte else "", "rechnung_an": g.nutzer["rechnung_an"]}
+            "lieferadresse": letzte["lieferadresse"] if letzte else "", "rechnung_an": g.nutzer["rechnung_an"], "schreiben_vom": ""}
 
 
 @h.app.route("/einkauf/<int:nr>/bestellung", methods=["GET", "POST"])
@@ -136,33 +136,42 @@ def bestellung(con, e):
             if rechnung:
                 fehler = "Zu dieser Bestellung liegt schon eine Rechnung vor. Sie lässt sich nicht mehr zurücknehmen."
             else:
-                con.execute("UPDATE bestellungen SET bestellt=NULL,bestellt_von=NULL,schreiben=NULL,pruefsumme=NULL WHERE einkauf_id=?", (e["id"],))
+                con.execute("UPDATE bestellungen SET bestellt=NULL,bestellt_von=NULL,schreiben=NULL,pruefsumme=NULL,schreiben_vom='' WHERE einkauf_id=?", (e["id"],))
                 h.protokoll(con, "Bestellung zurückgenommen", e["id"])
                 return redirect(url_for("bestellung", nr=e["id"]))
         elif was in ("pdf", "bestellt") and not b["bestellt"]:
             neu = {"anschrift": h.text("anschrift", 400, True), "angebot_vom": h.tag_feld("angebot_vom"), "liefern_bis": h.tag_feld("liefern_bis"),
                    "lieferadresse": h.text("lieferadresse", 400, True), "rechnung_an": h.text("rechnung_an", 200)}
+            vorher = {f: b[f] for f in FELDER}
             b.update({k: w or "" for k, w in neu.items()})
+            heute = date.today().isoformat()
+            am = h.tag_feld("bestellt_am") if "bestellt_am" in request.form else heute
             if None in neu.values():
                 fehler = "Bitte prüfen Sie die Daten."
             elif neu["angebot_vom"] > date.today().isoformat():
                 fehler = "Das Angebot kann nicht in der Zukunft liegen."
+            elif was == "bestellt" and (not am or not neu["angebot_vom"] <= am <= heute):
+                fehler = "Bitte prüfen Sie, wann bestellt wurde. Der Tag darf nicht in der Zukunft und nicht vor dem Angebot liegen."
             elif not neu["anschrift"]:
                 fehler = "Bitte tragen Sie die Anschrift des Anbieters ein."
             else:
                 con.execute(f"INSERT INTO bestellungen (einkauf_id,{','.join(FELDER)}) VALUES (?,?,?,?,?,?) ON CONFLICT (einkauf_id) DO UPDATE SET " + ",".join(f"{f}=excluded.{f}" for f in FELDER), (e["id"], *(neu[f] for f in FELDER)))
+                # In der Akte bleibt das Schreiben, das die Person heruntergeladen hat, solange sich nichts geändert hat.
+                if was == "pdf" or not b["schreiben"] or neu != vorher:
+                    blatt, vom = schreiben(e, b, a, heute if was == "pdf" else am), heute if was == "pdf" else am
+                    con.execute("UPDATE bestellungen SET schreiben=?,pruefsumme=?,schreiben_vom=? WHERE einkauf_id=?", (blatt, hashlib.sha256(blatt).hexdigest(), vom, e["id"]))
+                    if b["schreiben"] and was != "pdf":
+                        h.protokoll(con, "Bestellschreiben neu erstellt, weil die Angaben geändert wurden", e["id"])
                 if was == "pdf":
                     return redirect(url_for("bestellung_pdf", nr=e["id"]))
-                jetzt = datetime.now().isoformat(timespec="seconds")
-                blatt = schreiben(e, b, a, jetzt[:10])
-                con.execute("UPDATE bestellungen SET bestellt=?,bestellt_von=?,schreiben=?,pruefsumme=? WHERE einkauf_id=?", (jetzt, g.nutzer["id"], blatt, hashlib.sha256(blatt).hexdigest(), e["id"]))
-                h.protokoll(con, "Als bestellt vermerkt", e["id"])
+                con.execute("UPDATE bestellungen SET bestellt=?,bestellt_von=? WHERE einkauf_id=?", (am, g.nutzer["id"], e["id"]))
+                h.protokoll(con, "Als bestellt vermerkt" + (f", bestellt am {h.datum(am)}" if am != heute else ""), e["id"])
                 return redirect(url_for("bestellung", nr=e["id"]))
         elif was not in ("pdf", "bestellt", "zurueck"):
             abort(400)
         else:
             return redirect(url_for("bestellung", nr=e["id"]))
-    return render_template("bestellung.html", e=e, a=a, b=b, rechnung=rechnung, schritt=5, fehler=fehler), 400 if fehler else 200
+    return render_template("bestellung.html", e=e, a=a, b=b, rechnung=rechnung, heute=date.today().isoformat(), schritt=5, fehler=fehler), 400 if fehler else 200
 
 
 def schreiben(e, b, a, tag):

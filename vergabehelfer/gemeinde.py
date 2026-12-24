@@ -29,12 +29,14 @@ def nach_dem_vermerk(con, z, e, ordner, namen):
         datei = f"{ordner}/bestellung.pdf" if b["schreiben"] else None
         if datei:
             z.writestr(datei, b["schreiben"])
-        ergebnis["bestellung"] = {**felder(b, ("anschrift", "angebot_vom", "liefern_bis", "lieferadresse", "rechnung_an")), "bestellt_am": b["bestellt"], "bestellt_von": namen.get(b["bestellt_von"]), "schreiben": datei, "pruefsumme_sha256": b["pruefsumme"]}
+        ergebnis["bestellung"] = {**felder(b, ("anschrift", "angebot_vom", "liefern_bis", "lieferadresse", "rechnung_an")), "bestellt_am": b["bestellt"], "bestellt_von": namen.get(b["bestellt_von"]), "schreiben": datei, "schreiben_vom": b["schreiben_vom"], "pruefsumme_sha256": b["pruefsumme"]}
     for r in con.execute("SELECT * FROM rechnungen WHERE einkauf_id=? ORDER BY id", (e["id"],)):
         datei = f"{ordner}/rechnung-{r['id']}{r['dateiname'][-4:]}"
         z.writestr(datei, r["datei"])
         ergebnis["rechnungen"].append({"nummer": r["id"], "rechnungsnummer": r["nummer"], "rechnung_von": r["anbieter"], "datum": r["datum"], "faellig": r["faellig"], "netto_euro": euro(r["netto"]), "umsatzsteuer_euro": euro(r["steuer"]),
-                                       "zu_zahlen_euro": euro(r["zahlbetrag"]), "mehr_als_bestellt_euro": euro(r["mehr"]), "begruendung": r["begruendung"], "hinweis": r["hinweis"], "hinzugefuegt_am": r["erstellt"], "hinzugefuegt_von": namen.get(r["von"]),
+                                       "zu_zahlen_euro": euro(r["zahlbetrag"]), "mehr_als_bestellt_euro": euro(r["mehr"]), "davon_schon_berechnet_euro": euro(r["abzug"]), "gleiche_nummer": {"sammel": "Sammelrechnung", "berichtigt": "Nummer vom Anbieter noch einmal verwendet"}.get(r["gleiche"]), "begruendung_zur_nummer": r["gleich_grund"],
+                                       "von_der_kasse_zurueck": [{"uebergabe": x["uebergabe_id"], "grund": x["grund"], "am": x["erstellt"], "von": namen.get(x["von"])} for x in con.execute("SELECT * FROM rueckgaben WHERE rechnung_id=? ORDER BY id", (r["id"],))],
+                                       "begruendung": r["begruendung"], "hinweis": r["hinweis"], "hinzugefuegt_am": r["erstellt"], "hinzugefuegt_von": namen.get(r["von"]),
                                        "ersetzt_durch": r["ersetzt_durch"], "angehalten": bool(r["angehalten"]), "angaben_geprueft": bool(r["geprueft"]),
                                        "herkunft_der_angaben": {"erechnung": "E-Rechnung", "geaendert": "E-Rechnung, Beträge von Hand geändert", "ki": "KI-Vorschlag"}.get(r["quelle"], "von Hand"), "eingereicht_am": r["eingereicht"], "eingereicht_von": namen.get(r["eingereicht_von"]), "bestaetigt_am": r["bestaetigt"], "bestaetigt_von": namen.get(r["bestaetigt_von"]),
                                        "freigegeben_von": namen.get(r["freigegeben_von"]), "uebergabe": r["uebergabe_id"], "bezahlt_am": r["bezahlt_am"], "bezahlt_euro": euro(r["bezahlt"]), "dateiname": r["dateiname"], "datei": datei})

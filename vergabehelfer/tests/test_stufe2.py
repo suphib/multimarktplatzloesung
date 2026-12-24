@@ -246,6 +246,135 @@ def test_teilrechnungen_und_doppelte():
     assert antwort.status_code == 400 and "gibt es schon" in antwort.text
 
 
+def test_schlussrechnung_mit_abschlag():
+    a = rein("a@example.org")
+    frei()
+    nr = bestellt(a)
+    eins = neu(a, nr, beleg(300000, "A-1"))
+    assert tun(a, eins, "bestaetigen", ware="1").status_code == 302
+    ganz = lambda nummer, gezahlt: spielwiese.beispiel_rechnung("Büro Süd GmbH", nummer, 756000, "2026-12-01", "2027-01-20", "Tische", 1, gezahlt)  # noqa: E731
+    # Abschlag nicht abgezogen: Dann geht es nicht weiter, auch nicht mit Begründung.
+    falsch = neu(a, nr, ganz("A-2", 0))
+    assert "Enthält diese Rechnung die früheren?" in a.get(f"/rechnung/{falsch}").text
+    antwort = tun(a, falsch, "abziehen")
+    assert antwort.status_code == 400 and "höchstens 5.426,40\u00a0€" in antwort.text and sql("SELECT abzug FROM rechnungen WHERE id=?", falsch)[0][0] == 0
+    assert "3.000,00\u00a0€ mehr als bestellt" in a.get(f"/rechnung/{falsch}?ansicht=dazu").text
+    r = neu(a, nr, ganz("A-3", 357000))
+    assert tun(a, r, "abziehen").status_code == 302
+    seite = a.get(f"/rechnung/{r}").text
+    assert "Stimmt mit der Bestellung überein" in seite and "4.560,00\u00a0€" in seite and "5.426,40\u00a0€" in seite and "Bitte nachsehen" not in seite
+    assert tun(a, r, "nicht_abziehen").status_code == 302 and "Enthält diese Rechnung" in a.get(f"/rechnung/{r}").text
+    tun(a, r, "abziehen")
+    assert tun(a, r, "bestaetigen", ware="1").status_code == 302 and sql("SELECT mehr,abzug FROM rechnungen WHERE id=?", r)[0][:] == (0, 300000)
+    assert "Davon schon berechnet 3.000,00 €" in seiten(a.get(f"/rechnung/{r}/pruefung.pdf").data)
+    # Danach zählt der Auftrag als voll berechnet.
+    assert "10,00\u00a0€ mehr als bestellt" in a.get(f"/rechnung/{neu(a, nr, beleg(1000, 'A-4'))}?ansicht=dazu").text
+
+
+def test_schlussrechnung_mit_steuer_auf_den_rest():
+    a = rein("a@example.org")
+    frei()
+    nr = bestellt(a)
+    assert tun(a, neu(a, nr, beleg(300000, "A-1")), "bestaetigen", ware="1").status_code == 302
+    r = neu(a, nr, beleg(756000, "A-2"))
+    werte = dict(anbieter="Büro Süd", nummer="A-2", datum="2026-12-01", faellig="", netto="7.560,00", steuer="866,40")
+    assert tun(a, r, "angaben", **werte, zahlbetrag="5.500,00").status_code == 302 and tun(a, r, "abziehen").status_code == 400
+    assert tun(a, r, "angaben", **werte, zahlbetrag="5.426,40").status_code == 302 and tun(a, r, "abziehen").status_code == 302
+    assert "passt weder" not in a.get(f"/rechnung/{r}").text and tun(a, r, "bestaetigen", ware="1").status_code == 302
+
+
+def test_abschlag_erst_nach_dem_abzug_gewachsen():
+    a = rein("a@example.org")
+    frei()
+    nr = bestellt(a)
+    eins, zwei = neu(a, nr, beleg(200000, "A-1")), neu(a, nr, beleg(100000, "A-2"))
+    tun(a, eins, "bestaetigen", ware="1")
+    r = neu(a, nr, spielwiese.beispiel_rechnung("Büro Süd GmbH", "A-3", 756000, "2026-12-01", "", "Tische", 1, 357000))
+    tun(a, r, "abziehen")
+    tun(a, zwei, "bestaetigen", ware="1")
+    assert "Enthält diese Rechnung die früheren?" in a.get(f"/rechnung/{r}").text
+    assert tun(a, r, "abziehen").status_code == 302 and tun(a, r, "bestaetigen", ware="1").status_code == 302
+    assert sql("SELECT mehr,abzug FROM rechnungen WHERE id=?", r)[0][:] == (0, 300000)
+
+
+def test_gleiche_nummer_braucht_grund_und_zweite_person():
+    a = rein("a@example.org")
+    frei()
+    eins, zwei = bestellt(a), bestellt(a)
+    assert tun(a, neu(a, eins, beleg(500000, "S-1")), "bestaetigen", ware="1").status_code == 302
+    gleich = neu(a, zwei, beleg(500000, "S-1"))
+    mehr = dict(ware="1", gleiche="sammel", gleich_grund="Eine Rechnung für beide Lieferungen")
+    assert "Diese Nummer gibt es schon" in a.get(f"/rechnung/{gleich}").text
+    assert "derselbe Betrag" in tun(a, gleich, "bestaetigen", **mehr).text
+    r = neu(a, zwei, beleg(256000, "S-1"), ersetzt=gleich)
+    assert tun(a, r, "bestaetigen", ware="1", gleiche="sammel", gleich_grund="ok").status_code == 400 and tun(a, r, "bestaetigen", ware="1", gleiche="x", gleich_grund=mehr["gleich_grund"]).status_code == 400
+    assert "keine andere Person" in tun(a, r, "bestaetigen", **mehr).text  # auch ohne Freigaberegel nie allein
+    karl = person("zwei@example.org", "freigeben")
+    assert tun(a, r, "bestaetigen", **mehr).status_code == 302 and sql("SELECT bestaetigt,gleiche FROM rechnungen WHERE id=?", r)[0][:] == (None, "sammel")
+    seite = karl.get(f"/rechnung/{r}").text
+    assert "Dieselbe Nummer liegt hier" in seite and mehr["gleich_grund"] in seite and tun(a, r, "freigeben").status_code == 403
+    assert tun(karl, r, "freigeben").status_code == 302
+    assert "Sammelrechnung" in seiten(a.get(f"/rechnung/{r}/pruefung.pdf").data)
+    # Zweimal beim selben Einkauf ist keine Sammelrechnung, kann aber eine wiederverwendete Nummer sein.
+    noch = neu(a, zwei, beleg(1000, "S-1"))
+    assert "gehören zu diesem Einkauf" in tun(a, noch, "bestaetigen", **mehr).text
+    assert tun(a, noch, "bestaetigen", **{**mehr, "gleiche": "berichtigt"}).status_code == 302
+
+
+def test_von_der_kasse_zurueck():
+    a = rein("a@example.org")
+    frei()
+    r = bereit(a, (756000, "RE-1111", "Büro Süd"))[0]
+    assert tun(a, r, "kasse_zurueck", hinweis="Bankverbindung fehlt").status_code == 302 and sql("SELECT bestaetigt IS NOT NULL FROM rechnungen")[0][0]  # noch nicht übergeben
+    assert a.post("/kasse/uebergabe", stand=stand(a)).status_code == 302
+    assert tun(a, r, "aufheben").status_code == 302 and sql("SELECT uebergabe_id FROM rechnungen")[0][0] == 1
+    pruefer = person("p@example.org", "pruefen")
+    assert tun(pruefer, r, "kasse_zurueck", hinweis="Nein").status_code == 403 and tun(a, r, "kasse_zurueck").status_code == 400
+    assert tun(a, r, "kasse_zurueck", hinweis="Bankverbindung fehlt").status_code == 302
+    assert sql("SELECT uebergabe_id,bestaetigt,freigegeben_von FROM rechnungen")[0][:] == (None, None, None) and "Bankverbindung fehlt" in a.get(f"/rechnung/{r}").text
+    assert "zurückgenommen von Person A-Dorf: Bankverbindung fehlt" in a.get("/kasse").text
+    assert tun(a, r, "bestaetigen", ware="1").status_code == 302 and a.post("/kasse/uebergabe", stand=stand(a)).status_code == 302
+    assert sql("SELECT uebergabe_id FROM rechnungen")[0][0] == 2
+    # Bezahltes kommt nicht zurück, und die Rückgabe überlebt das Entfernen der Rechnung.
+    tun(a, r, "bezahlt", bezahlt_am=HEUTE)
+    assert tun(a, r, "kasse_zurueck", hinweis="Zu spät").status_code == 302 and sql("SELECT bezahlt_am FROM rechnungen")[0][0] == HEUTE
+    tun(a, r, "unbezahlt")
+    tun(a, r, "kasse_zurueck", hinweis="Doch falsch")
+    assert tun(a, r, "entfernen").status_code == 302 and sql("SELECT count(*),count(rechnung_id) FROM rueckgaben")[0][:] == (2, 0) and "Doch falsch" in a.get("/kasse").text
+
+
+def test_bestellt_am_und_heruntergeladenes_schreiben():
+    a = rein("a@example.org")
+    nr, _ = fertig(a)
+    gestern, morgen = ((date.today() + timedelta(days=t)).isoformat() for t in (-1, 1))
+    daten = dict(anschrift="Büro Süd", angebot_vom="", liefern_bis="", lieferadresse="Rathaus", rechnung_an="")
+    a.post(f"/einkauf/{nr}/bestellung", was="pdf", **daten)
+    blatt = a.get(f"/einkauf/{nr}/bestellung.pdf").data
+    assert "liegt in der Akte" in a.get(f"/einkauf/{nr}/bestellung").text
+    for falsch in (morgen, "Unsinn"):
+        assert a.post(f"/einkauf/{nr}/bestellung", was="bestellt", bestellt_am=falsch, **daten).status_code == 400
+    assert a.post(f"/einkauf/{nr}/bestellung", was="bestellt", bestellt_am=gestern, **{**daten, "angebot_vom": HEUTE}).status_code == 400
+    assert a.post(f"/einkauf/{nr}/bestellung", was="bestellt", bestellt_am=gestern, **daten).status_code == 302
+    assert sql("SELECT bestellt FROM bestellungen")[0][0] == gestern and a.get(f"/einkauf/{nr}/bestellung.pdf").data == blatt
+    # Andere Angaben als im heruntergeladenen Schreiben: Dann entsteht ein neues.
+    a.post(f"/einkauf/{nr}/bestellung", was="zurueck")
+    a.post(f"/einkauf/{nr}/bestellung", was="pdf", **daten)
+    a.post(f"/einkauf/{nr}/bestellung", was="bestellt", **{**daten, "lieferadresse": "Bauhof"})
+    assert "Bauhof" in seiten(a.get(f"/einkauf/{nr}/bestellung.pdf").data)
+
+
+def test_uebersicht_filtern_und_suchen():
+    a = rein("a@example.org")
+    offen_, _ = einkauf(a)
+    fertig(a)
+    sql("UPDATE einkaeufe SET bedarf='Streusalz für 100 % Winter' WHERE id=?", offen_)
+    alle, arbeit, zu = (a.get("/?zeige=" + x).text for x in ("", "arbeit", "fertig"))
+    assert "Streusalz" in alle and "Streusalz" in arbeit and "Streusalz" not in zu
+    assert "Streusalz" in a.get("/?suche=streusalz").text and "Streusalz" in a.get("/?suche=100+%25").text and "Streusalz" not in a.get("/?suche=Traktor").text
+    assert a.get("/?zeige=quatsch&suche=" + "x" * 500).status_code == 200
+    assert h.stand_art("Wartet auf Freigabe") == "warten" and h.stand_art("Vermerk fertig") == "gut" and h.stand_art("Zurückgegeben") == "halt"
+
+
 def test_rechnung_von_hand_und_ki(monkeypatch):
     from fpdf import FPDF
     pdf = FPDF()
@@ -567,7 +696,7 @@ def test_startseite_und_aenderungen_verdecken_nichts():
         neu(a, nr, beleg(1000, f"N-{i:03d}", faellig="2099-01-20"))
     a.post("/vertrag/neu", titel="Kopierer", partner="Technik", laeuft_bis=(date.today() + timedelta(days=20)).isoformat(), frist="0", verlaengert="12", kosten="", einmal="k")
     text = a.get("/").text
-    assert text.index("Kopierer") < text.index("N-000") and "2 weitere anzeigen" in text and "N-012" in text
+    assert text.index("Kopierer") < text.index("N-000") and "8 weitere anzeigen" in text and "N-012" in text
     sql("INSERT INTO protokoll (gemeinde_id,nutzer_id,zeit,was) VALUES (1,1,'2026-01-01T08:00:00','Freigaberegel geändert')")
     for i in range(60):
         sql("INSERT INTO protokoll (gemeinde_id,nutzer_id,zeit,was) VALUES (1,1,'2026-01-02T08:00:00',?)", "Kontoauszug vom 01.01.2026 gelesen" if i % 2 else "Vertrag geändert: X")
