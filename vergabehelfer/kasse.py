@@ -41,8 +41,11 @@ def seite(con, fehler="", stand=200):
     auszug = con.execute("SELECT * FROM auszuege WHERE gemeinde_id=? ORDER BY id DESC LIMIT 1", (gemeinde,)).fetchone()
     offen = unbezahlt(con)
     uebergaben = con.execute("SELECT u.*,n.name,(SELECT count(*) FROM rechnungen WHERE uebergabe_id=u.id) AS zahl FROM uebergaben u LEFT JOIN nutzer n ON n.id=u.von WHERE u.gemeinde_id=? ORDER BY u.id DESC LIMIT 20", (gemeinde,)).fetchall()
-    return render_template("kasse.html", bereit=zur_uebergabe, spaeter=spaeter, offen=offen, uebergeben=[r for r in offen if r["uebergabe_id"]], auszug=auszug, uebergaben=uebergaben, zurueck=con.execute("SELECT r.*,n.name FROM rueckgaben r JOIN uebergaben u ON u.id=r.uebergabe_id LEFT JOIN nutzer n ON n.id=r.von WHERE u.gemeinde_id=? ORDER BY r.id", (gemeinde,)).fetchall(), neu=request.args.get("neu", type=int),
-                           buchungen=con.execute("SELECT * FROM buchungen WHERE gemeinde_id=? ORDER BY rechnung_id IS NULL,tag,id", (gemeinde,)).fetchall(), nach_nr={r["id"]: r for r in offen}, fehler=fehler), stand
+    zurueck = rechnungen.rueckgaben(con)
+    war = {r["id"]: rechnungen.schon_uebergeben(zurueck, r) for r in zur_uebergabe}
+    buchungen = con.execute("SELECT * FROM buchungen WHERE gemeinde_id=? ORDER BY rechnung_id IS NULL,tag,id", (gemeinde,)).fetchall()
+    return render_template("kasse.html", war=war, doch={b["id"]: z for b in buchungen if not b["rechnung_id"] for z in [zurueckgekommen(b, zurueck)] if z}, bereit=zur_uebergabe, spaeter=spaeter, offen=offen, uebergeben=[r for r in offen if r["uebergabe_id"]], auszug=auszug, uebergaben=uebergaben, zurueck=con.execute("SELECT r.*,n.name FROM rueckgaben r JOIN uebergaben u ON u.id=r.uebergabe_id LEFT JOIN nutzer n ON n.id=r.von WHERE u.gemeinde_id=? ORDER BY r.id", (gemeinde,)).fetchall(), neu=request.args.get("neu", type=int),
+                           buchungen=buchungen, nach_nr={r["id"]: r for r in offen}, fehler=fehler), stand
 
 
 @h.app.get("/kasse")
@@ -80,14 +83,16 @@ def uebergabe_zip(u_nr):
     with h.db() as con:
         u = con.execute("SELECT * FROM uebergaben WHERE id=? AND gemeinde_id=?", (u_nr, g.nutzer["gemeinde_id"])).fetchone() or abort(404)
         with zipfile.ZipFile(ziel, "w", zipfile.ZIP_DEFLATED) as z:
+            zurueck = rechnungen.rueckgaben(con)
             for r in liste(con, "r.uebergabe_id=? ORDER BY r.faellig='',r.faellig,r.id", u_nr):
+                war = [x for x in rechnungen.schon_uebergeben(zurueck, r) if x < u_nr]
                 kennung = f"{r['einkauf_id']}-{r['id']}"
                 beleg, pruefung = f"Belege/{kennung}-{re.sub(r'[^A-Za-z0-9]+', '-', schlicht(r['anbieter'])).strip('-')[:40]}{r['dateiname'][-4:]}", f"Pruefung/{kennung}.pdf"
                 z.writestr(beleg, con.execute("SELECT datei FROM rechnungen WHERE id=?", (r["id"],)).fetchone()[0])
                 z.writestr(pruefung, rechnungen.blatt(con, r))
                 w.writerow([r["einkauf_id"], zelle(r["anbieter"]), zelle(r["nummer"]), h.datum(r["datum"]), h.datum(r["faellig"]), *(f"{x // 100},{x % 100:02d}" for x in (r["netto"], r["steuer"], r["zahlbetrag"], r["mehr"])),
                             zelle(r["begruendung"]), h.datum(r["bestaetigt"]), zelle(r["person"]), zelle(r["freigabe"]), beleg, pruefung,
-                            zelle(". ".join(x for x in (rechnungen.GLEICHE.get(r["gleiche"], ""), f"Enthält {briefe.genau(r['abzug'])} aus früheren Rechnungen, schon abgezogen" if r["abzug"] else "") if x))])
+                            zelle(". ".join(x for x in (f"War schon in Übergabe {' und '.join(map(str, war))}, bitte nur einmal bezahlen" if war else "", rechnungen.GLEICHE.get(r["gleiche"], ""), f"Enthält {briefe.genau(r['abzug'])} aus früheren Rechnungen, schon abgezogen" if r["abzug"] else "") if x))])
             z.writestr("Rechnungen.csv", "\ufeff" + tabelle.getvalue())
     ziel.seek(0)
     return send_file(ziel, mimetype="application/zip", as_attachment=True, download_name=f"Uebergabe-Kasse-{u['erstellt'][:10]}-{u_nr}.zip")
@@ -127,6 +132,12 @@ def zuordnen(b, offen, andere=()):
     return None if genau or any(nummer(r, 5) or (gleicher_name(r["anbieter"], b["name"]) and r["zahlbetrag"] * 0.95 <= b["betrag"] < r["zahlbetrag"]) for r in offen) else False
 
 
+def zurueckgekommen(b, zurueck):
+    """Zahlung zu einer Rechnung, die eigentlich von der Kasse zurückkam: Das darf nicht still wegfallen."""
+    text = schlicht(b["zweck"])
+    return next((z for z in zurueck if z["zahlbetrag"] == b["betrag"] and (gleicher_name(z["anbieter"], b["name"]) or (muster(z["nummer"]) and muster(z["nummer"]).search(text)))), None)
+
+
 @h.app.post("/kasse/auszug")
 @erweitert
 def auszug_lesen():
@@ -146,9 +157,10 @@ def auszug_lesen():
         gemeinde, offen, jetzt = g.nutzer["gemeinde_id"], unbezahlt(con), datetime.now()
         andere = [r["nummer"] for r in liste(con, "r.bezahlt_am IS NOT NULL")]
         erledigt = {z["kennung"] for z in con.execute("SELECT kennung FROM erledigt WHERE gemeinde_id=?", (gemeinde,))}
+        zurueck = rechnungen.rueckgaben(con)
     # Vergleichen ohne Schreibsperre, damit ein großer Auszug niemanden aufhält.
     ausgaenge = {b["kennung"]: b for b in a["ausgaenge"] if b["kennung"] not in erledigt}.values()
-    treffer = [(b, x) for b in ausgaenge for x in [zuordnen(b, offen, andere)] if x is not False][:500]
+    treffer = [(b, x) for b in ausgaenge for x in [zuordnen(b, offen, andere)] if x is not False or zurueckgekommen(b, zurueck)][:500]
     with h.db() as con:
         con.execute("BEGIN IMMEDIATE")
         noch_offen = {r["id"] for r in unbezahlt(con)}
@@ -156,6 +168,7 @@ def auszug_lesen():
         con.execute("DELETE FROM auszuege WHERE gemeinde_id=? AND erstellt<?", (gemeinde, (jetzt - timedelta(days=60)).isoformat()))
         # Zwei Zahlungen für dieselbe Rechnung: Dann entscheidet die Person.
         nummern = [x for _, x in treffer if x]
+        treffer = [(b, x or None) for b, x in treffer]
         treffer = [(b, x if x in noch_offen and nummern.count(x) == 1 else None) for b, x in treffer]
         passt = sum(1 for _, x in treffer if x)
         nr = con.execute("INSERT INTO auszuege (gemeinde_id,tag,gelesen,passt,unklar,von,erstellt) VALUES (?,?,?,?,?,?,?)", (gemeinde, a["tag"], a["gelesen"], passt, len(treffer) - passt, g.nutzer["id"], jetzt.isoformat(timespec="seconds"))).lastrowid

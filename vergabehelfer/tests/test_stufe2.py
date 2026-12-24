@@ -246,55 +246,103 @@ def test_teilrechnungen_und_doppelte():
     assert antwort.status_code == 400 and "gibt es schon" in antwort.text
 
 
+def schluss(nummer, gezahlt=0, netto=756000):
+    return spielwiese.beispiel_rechnung("Büro Süd GmbH", nummer, netto, "2026-12-01", "2027-01-20", "Tische", 1, gezahlt)
+
+
+def von_hand(a, r, nummer, netto, steuer, zahlbetrag):
+    werte = dict(anbieter="Büro Süd GmbH", nummer=nummer, datum="2026-12-01", faellig="", netto=netto, steuer=steuer, zahlbetrag=zahlbetrag)
+    assert tun(a, r, "angaben", **werte).status_code == 302
+
+
 def test_schlussrechnung_mit_abschlag():
     a = rein("a@example.org")
     frei()
     nr = bestellt(a)
     eins = neu(a, nr, beleg(300000, "A-1"))
     assert tun(a, eins, "bestaetigen", ware="1").status_code == 302
-    ganz = lambda nummer, gezahlt: spielwiese.beispiel_rechnung("Büro Süd GmbH", nummer, 756000, "2026-12-01", "2027-01-20", "Tische", 1, gezahlt)  # noqa: E731
-    # Abschlag nicht abgezogen: Dann geht es nicht weiter, auch nicht mit Begründung.
-    falsch = neu(a, nr, ganz("A-2", 0))
+    # Abschlag nicht abgezogen: Das zählt als Mehrpreis und braucht eine Begründung.
+    falsch = neu(a, nr, schluss("A-2"))
     assert "Enthält diese Rechnung die früheren?" in a.get(f"/rechnung/{falsch}").text
-    antwort = tun(a, falsch, "abziehen")
-    assert antwort.status_code == 400 and "höchstens 5.426,40\u00a0€" in antwort.text and sql("SELECT abzug FROM rechnungen WHERE id=?", falsch)[0][0] == 0
-    assert "3.000,00\u00a0€ mehr als bestellt" in a.get(f"/rechnung/{falsch}?ansicht=dazu").text
-    r = neu(a, nr, ganz("A-3", 357000))
-    assert tun(a, r, "abziehen").status_code == 302
+    assert "zuerst" in tun(a, falsch, "bestaetigen", ware="1", grund="Einfach so in Ordnung").text and tun(a, falsch, "abziehen").status_code == 400 and tun(a, falsch, "abziehen", enthaelt="999").status_code == 400
+    assert tun(a, falsch, "abziehen", enthaelt=eins).status_code == 302
+    seite = a.get(f"/rechnung/{falsch}").text
+    assert "3.570,00\u00a0€ mehr als offen" in seite and "bleiben 5.426,40\u00a0€ zu zahlen" in seite and tun(a, falsch, "bestaetigen", ware="1").status_code == 400
+    tun(a, falsch, "neu_fragen")
+    assert tun(a, falsch, "dazu").status_code == 302 and "3.000,00\u00a0€ mehr als bestellt" in a.get(f"/rechnung/{falsch}").text
+    r = neu(a, nr, schluss("A-3", 357000))
+    assert tun(a, r, "abziehen", enthaelt=eins).status_code == 302
     seite = a.get(f"/rechnung/{r}").text
-    assert "Stimmt mit der Bestellung überein" in seite and "4.560,00\u00a0€" in seite and "5.426,40\u00a0€" in seite and "Bitte nachsehen" not in seite
-    assert tun(a, r, "nicht_abziehen").status_code == 302 and "Enthält diese Rechnung" in a.get(f"/rechnung/{r}").text
-    tun(a, r, "abziehen")
+    assert "Stimmt mit der Bestellung überein" in seite and "4.560,00\u00a0€" in seite and "Bitte nachsehen" not in seite
     assert tun(a, r, "bestaetigen", ware="1").status_code == 302 and sql("SELECT mehr,abzug FROM rechnungen WHERE id=?", r)[0][:] == (0, 300000)
     assert "Davon schon berechnet 3.000,00 €" in seiten(a.get(f"/rechnung/{r}/pruefung.pdf").data)
-    # Danach zählt der Auftrag als voll berechnet.
-    assert "10,00\u00a0€ mehr als bestellt" in a.get(f"/rechnung/{neu(a, nr, beleg(1000, 'A-4'))}?ansicht=dazu").text
+    # Danach ist der Auftrag voll berechnet.
+    assert "10,00\u00a0€ mehr als bestellt" in a.get(f"/rechnung/{neu(a, nr, beleg(1000, 'A-4'))}").text
+
+
+def test_abschlag_nach_vorkasse_versteckt_nichts():
+    a = rein("a@example.org")
+    frei()
+    nr = bestellt(a)
+    eins = neu(a, nr, beleg(300000, "A-1"))
+    von_hand(a, eins, "A-1", "3.000", "570", "0")
+    assert tun(a, eins, "bestaetigen", ware="1").status_code == 302
+    r = neu(a, nr, schluss("A-2"))
+    tun(a, r, "abziehen", enthaelt=eins)
+    assert "3.570,00\u00a0€ mehr als offen" in a.get(f"/rechnung/{r}").text
+
+
+def test_schlussrechnung_enthaelt_nur_den_abschlag():
+    """Bestellt 7.560: Abschlag 3.000, getrennte Lieferung 1.000, Schlussrechnung über die übrigen 6.560 mit Abschlag."""
+    a = rein("a@example.org")
+    frei()
+    nr = bestellt(a)
+    eins, zwei = neu(a, nr, beleg(300000, "A-1")), neu(a, nr, beleg(100000, "L-1"))
+    for x in (eins, zwei):
+        assert tun(a, x, "bestaetigen", ware="1").status_code == 302
+    r = neu(a, nr, schluss("A-2", 357000, 656000))
+    assert tun(a, r, "abziehen", enthaelt=eins).status_code == 302 and "Stimmt mit der Bestellung überein" in a.get(f"/rechnung/{r}").text
+    assert tun(a, r, "bestaetigen", ware="1").status_code == 302
+
+
+def test_schlussrechnung_unter_dem_bestellwert():
+    a = rein("a@example.org")
+    frei()
+    nr = bestellt(a)
+    eins = neu(a, nr, beleg(300000, "A-1"))
+    tun(a, eins, "bestaetigen", ware="1")
+    r = neu(a, nr, schluss("A-2", 0, 450000))
+    assert "Enthält diese Rechnung die früheren?" in a.get(f"/rechnung/{r}").text and tun(a, r, "bestaetigen", ware="1").status_code == 400
+    tun(a, r, "abziehen", enthaelt=eins)
+    assert "3.570,00\u00a0€ mehr als offen" in a.get(f"/rechnung/{r}").text
 
 
 def test_schlussrechnung_mit_steuer_auf_den_rest():
     a = rein("a@example.org")
     frei()
     nr = bestellt(a)
-    assert tun(a, neu(a, nr, beleg(300000, "A-1")), "bestaetigen", ware="1").status_code == 302
-    r = neu(a, nr, beleg(756000, "A-2"))
-    werte = dict(anbieter="Büro Süd", nummer="A-2", datum="2026-12-01", faellig="", netto="7.560,00", steuer="866,40")
-    assert tun(a, r, "angaben", **werte, zahlbetrag="5.500,00").status_code == 302 and tun(a, r, "abziehen").status_code == 400
-    assert tun(a, r, "angaben", **werte, zahlbetrag="5.426,40").status_code == 302 and tun(a, r, "abziehen").status_code == 302
-    assert "passt weder" not in a.get(f"/rechnung/{r}").text and tun(a, r, "bestaetigen", ware="1").status_code == 302
+    eins = neu(a, nr, beleg(300000, "A-1"))
+    tun(a, eins, "bestaetigen", ware="1")
+    r = neu(a, nr, schluss("A-2"))
+    von_hand(a, r, "A-2", "7.560", "866,40", "5.500")
+    tun(a, r, "abziehen", enthaelt=eins)
+    assert "73,60\u00a0€ mehr als offen" in a.get(f"/rechnung/{r}").text
+    von_hand(a, r, "A-2", "7.560", "866,40", "5.426,40")
+    tun(a, r, "abziehen", enthaelt=eins)
+    seite = a.get(f"/rechnung/{r}").text
+    assert "passt weder" not in seite and "mehr als" not in seite
 
 
-def test_abschlag_erst_nach_dem_abzug_gewachsen():
-    a = rein("a@example.org")
+def test_freigabe_wenn_sich_inzwischen_etwas_geaendert_hat():
+    a, karl = rein("a@example.org"), person("zwei@example.org", "freigeben")
     frei()
     nr = bestellt(a)
-    eins, zwei = neu(a, nr, beleg(200000, "A-1")), neu(a, nr, beleg(100000, "A-2"))
-    tun(a, eins, "bestaetigen", ware="1")
-    r = neu(a, nr, spielwiese.beispiel_rechnung("Büro Süd GmbH", "A-3", 756000, "2026-12-01", "", "Tische", 1, 357000))
-    tun(a, r, "abziehen")
-    tun(a, zwei, "bestaetigen", ware="1")
-    assert "Enthält diese Rechnung die früheren?" in a.get(f"/rechnung/{r}").text
-    assert tun(a, r, "abziehen").status_code == 302 and tun(a, r, "bestaetigen", ware="1").status_code == 302
-    assert sql("SELECT mehr,abzug FROM rechnungen WHERE id=?", r)[0][:] == (0, 300000)
+    sql("UPDATE gemeinden SET freigabe_ab=100000 WHERE id=1")
+    eins, zwei = neu(a, nr, beleg(766000, "A-1")), neu(a, nr, beleg(50000, "A-2"))
+    assert tun(a, eins, "bestaetigen", ware="1", grund="Zusätzlicher Transport nötig").status_code == 302
+    sql("UPDATE rechnungen SET bestaetigt=?,bestaetigt_von=1,mehr=50000 WHERE id=?", HEUTE, zwei)
+    assert "stimmt nicht mehr" in tun(karl, eins, "freigeben").text and not sql("SELECT bestaetigt FROM rechnungen WHERE id=?", eins)[0][0]
+    assert tun(karl, eins, "zurueckgeben", hinweis="Bitte neu prüfen").status_code == 302
 
 
 def test_gleiche_nummer_braucht_grund_und_zweite_person():
@@ -302,17 +350,17 @@ def test_gleiche_nummer_braucht_grund_und_zweite_person():
     frei()
     eins, zwei = bestellt(a), bestellt(a)
     assert tun(a, neu(a, eins, beleg(500000, "S-1")), "bestaetigen", ware="1").status_code == 302
-    gleich = neu(a, zwei, beleg(500000, "S-1"))
     mehr = dict(ware="1", gleiche="sammel", gleich_grund="Eine Rechnung für beide Lieferungen")
-    assert "Diese Nummer gibt es schon" in a.get(f"/rechnung/{gleich}").text
-    assert "derselbe Betrag" in tun(a, gleich, "bestaetigen", **mehr).text
-    r = neu(a, zwei, beleg(256000, "S-1"), ersetzt=gleich)
+    # Gleiche Anteile sind erlaubt, die Summe steht dabei.
+    r = neu(a, zwei, beleg(500000, "S-1"))
+    seite = a.get(f"/rechnung/{r}").text
+    assert "Diese Rechnung gibt es schon" in seite and "Zusammen wären 11.900,00\u00a0€ zu zahlen" in seite
     assert tun(a, r, "bestaetigen", ware="1", gleiche="sammel", gleich_grund="ok").status_code == 400 and tun(a, r, "bestaetigen", ware="1", gleiche="x", gleich_grund=mehr["gleich_grund"]).status_code == 400
     assert "keine andere Person" in tun(a, r, "bestaetigen", **mehr).text  # auch ohne Freigaberegel nie allein
     karl = person("zwei@example.org", "freigeben")
     assert tun(a, r, "bestaetigen", **mehr).status_code == 302 and sql("SELECT bestaetigt,gleiche FROM rechnungen WHERE id=?", r)[0][:] == (None, "sammel")
     seite = karl.get(f"/rechnung/{r}").text
-    assert "Dieselbe Nummer liegt hier" in seite and mehr["gleich_grund"] in seite and tun(a, r, "freigeben").status_code == 403
+    assert "Dieselbe Nummer oder Datei liegt hier" in seite and "Zusammen wären" in seite and mehr["gleich_grund"] in seite and tun(a, r, "freigeben").status_code == 403
     assert tun(karl, r, "freigeben").status_code == 302
     assert "Sammelrechnung" in seiten(a.get(f"/rechnung/{r}/pruefung.pdf").data)
     # Zweimal beim selben Einkauf ist keine Sammelrechnung, kann aber eine wiederverwendete Nummer sein.
@@ -321,20 +369,50 @@ def test_gleiche_nummer_braucht_grund_und_zweite_person():
     assert tun(a, noch, "bestaetigen", **{**mehr, "gleiche": "berichtigt"}).status_code == 302
 
 
+def test_dieselbe_datei_mit_anderer_nummer():
+    a = rein("a@example.org")
+    frei()
+    datei = beleg(500000, "S-1")
+    neu(a, bestellt(a), datei)
+    zwei = neu(a, bestellt(a), datei)
+    von_hand(a, zwei, "S-1a", "5.000", "950", "5.950")
+    assert sql("SELECT quelle FROM rechnungen WHERE id=?", zwei)[0][0] == "geaendert"
+    assert "Diese Rechnung gibt es schon" in a.get(f"/rechnung/{zwei}").text and tun(a, zwei, "bestaetigen", ware="1").status_code == 400
+
+
+def test_zurueckgegebene_rechnung_wird_nicht_still_zweimal_bezahlt():
+    a = rein("a@example.org")
+    r = bereit(a, (756000, "RE-1111", "Büro Süd"))[0]
+    a.post("/kasse/uebergabe", stand=stand(a))
+    tun(a, r, "kasse_zurueck", hinweis="Bankverbindung fehlt")
+    erste = sql("SELECT id FROM uebergaben")[0][0]
+    # Die Kasse hat trotzdem gezahlt: Die Buchung fällt nicht weg.
+    assert auszug(a, camt(("BUERO SUED", 899640, "RE-1111"))).status_code == 302
+    assert "kam von der Kasse zurück und wurde offenbar trotzdem bezahlt" in a.get("/kasse").text
+    # Entfernen und neu hochladen verdeckt die frühere Übergabe nicht.
+    tun(a, r, "entfernen")
+    r = neu(a, sql("SELECT id FROM einkaeufe")[0][0], beleg(756000, "RE-1111"))
+    assert f"war schon in Übergabe {erste}" in a.get(f"/rechnung/{r}").text
+    assert tun(a, r, "bestaetigen", ware="1").status_code == 302 and f"War schon in Übergabe {erste}" in a.get("/kasse").text
+    a.post("/kasse/uebergabe", stand=stand(a))
+    with zipfile.ZipFile(io.BytesIO(a.get(f"/kasse/uebergabe/{erste + 1}.zip").data)) as z:
+        assert f"War schon in Übergabe {erste}, bitte nur einmal bezahlen" in z.read("Rechnungen.csv").decode("utf-8-sig")
+
+
 def test_von_der_kasse_zurueck():
     a = rein("a@example.org")
     frei()
     r = bereit(a, (756000, "RE-1111", "Büro Süd"))[0]
     assert tun(a, r, "kasse_zurueck", hinweis="Bankverbindung fehlt").status_code == 302 and sql("SELECT bestaetigt IS NOT NULL FROM rechnungen")[0][0]  # noch nicht übergeben
     assert a.post("/kasse/uebergabe", stand=stand(a)).status_code == 302
-    assert tun(a, r, "aufheben").status_code == 302 and sql("SELECT uebergabe_id FROM rechnungen")[0][0] == 1
+    assert tun(a, r, "aufheben").status_code == 302 and (erste := sql("SELECT uebergabe_id FROM rechnungen")[0][0])
     pruefer = person("p@example.org", "pruefen")
     assert tun(pruefer, r, "kasse_zurueck", hinweis="Nein").status_code == 403 and tun(a, r, "kasse_zurueck").status_code == 400
     assert tun(a, r, "kasse_zurueck", hinweis="Bankverbindung fehlt").status_code == 302
     assert sql("SELECT uebergabe_id,bestaetigt,freigegeben_von FROM rechnungen")[0][:] == (None, None, None) and "Bankverbindung fehlt" in a.get(f"/rechnung/{r}").text
     assert "zurückgenommen von Person A-Dorf: Bankverbindung fehlt" in a.get("/kasse").text
     assert tun(a, r, "bestaetigen", ware="1").status_code == 302 and a.post("/kasse/uebergabe", stand=stand(a)).status_code == 302
-    assert sql("SELECT uebergabe_id FROM rechnungen")[0][0] == 2
+    assert sql("SELECT uebergabe_id FROM rechnungen")[0][0] == erste + 1
     # Bezahltes kommt nicht zurück, und die Rückgabe überlebt das Entfernen der Rechnung.
     tun(a, r, "bezahlt", bezahlt_am=HEUTE)
     assert tun(a, r, "kasse_zurueck", hinweis="Zu spät").status_code == 302 and sql("SELECT bezahlt_am FROM rechnungen")[0][0] == HEUTE
@@ -371,6 +449,7 @@ def test_uebersicht_filtern_und_suchen():
     alle, arbeit, zu = (a.get("/?zeige=" + x).text for x in ("", "arbeit", "fertig"))
     assert "Streusalz" in alle and "Streusalz" in arbeit and "Streusalz" not in zu
     assert "Streusalz" in a.get("/?suche=streusalz").text and "Streusalz" in a.get("/?suche=100+%25").text and "Streusalz" not in a.get("/?suche=Traktor").text
+    assert "Streusalz" in a.get(f"/?suche=Nr.+{offen_}").text
     assert a.get("/?zeige=quatsch&suche=" + "x" * 500).status_code == 200
     assert h.stand_art("Wartet auf Freigabe") == "warten" and h.stand_art("Vermerk fertig") == "gut" and h.stand_art("Zurückgegeben") == "halt"
 
@@ -724,8 +803,8 @@ def test_spielwiese_ganzer_weg():
     neue = neu(a, offen[1], a.get(f"/spielwiese/rechnung/{offen[1]}.pdf").data, ersetzt=offen[0])
     assert "Stimmt mit der Bestellung überein" in a.get(f"/rechnung/{neue}").text and tun(a, neue, "bestaetigen", ware="1").status_code == 302
     # Schlussrechnung: Abschlag abziehen, dann stimmt sie. Sammelrechnung: Anna begründet, Karl gibt frei.
-    assert "Enthält diese Rechnung die früheren?" in a.get(f"/rechnung/{boden[0]}").text and tun(a, boden[0], "abziehen").status_code == 302 and "Stimmt mit der Bestellung überein" in a.get(f"/rechnung/{boden[0]}").text
-    assert "Diese Nummer gibt es schon" in a.get(f"/rechnung/{container[0]}").text
+    assert "Enthält diese Rechnung die früheren?" in a.get(f"/rechnung/{boden[0]}").text and tun(a, boden[0], "abziehen", enthaelt=sql("SELECT id FROM rechnungen WHERE einkauf_id=? AND bestaetigt IS NOT NULL", boden[1])[0][0]).status_code == 302 and "Stimmt mit der Bestellung überein" in a.get(f"/rechnung/{boden[0]}").text
+    assert "Diese Rechnung gibt es schon" in a.get(f"/rechnung/{container[0]}").text
     tun(a, container[0], "bestaetigen", ware="1", gleiche="sammel", gleich_grund="Stühle und Container kamen zusammen")
     a.post("/spielwiese", was="karl")
     assert tun(a, container[0], "freigeben").status_code == 302 and sql("SELECT bestaetigt IS NOT NULL FROM rechnungen WHERE id=?", container[0])[0][0]

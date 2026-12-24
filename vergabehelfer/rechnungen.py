@@ -18,8 +18,8 @@ import ki
 from regeln import cent, cent_oder_null, grenze
 
 SPALTEN = ("id,gemeinde_id,einkauf_id,anbieter,nummer,datum,faellig,netto,steuer,zahlbetrag,quelle,geprueft,dateiname,von,erstellt,fassung,angehalten,ersetzt_durch,mehr,begruendung,hinweis,"
-           "eingereicht,eingereicht_von,bestaetigt,bestaetigt_von,freigegeben_von,uebergabe_id,bezahlt_am,bezahlt,abzug,gleiche,gleich_grund")
-GLEICHE = {"sammel": "Sammelrechnung, hier steht nur der Anteil dieses Einkaufs", "berichtigt": "Der Anbieter hat dieselbe Nummer noch einmal verwendet"}
+           "eingereicht,eingereicht_von,bestaetigt,bestaetigt_von,freigegeben_von,uebergabe_id,bezahlt_am,bezahlt,abzug,enthaelt,gleiche,gleich_grund")
+GLEICHE = {"sammel": "Sammelrechnung, hier steht nur der Anteil dieses Einkaufs", "berichtigt": "Eigene Rechnung, obwohl Nummer oder Datei schon vorliegen"}
 RECHTSFORM = {"gmbh", "mbh", "ohg", "gbr", "inh", "inhaber", "gmbhcokg", "cokg", "und", "die", "der", "haftungsbeschraenkt"}
 
 
@@ -149,34 +149,50 @@ def rechnung_neu(nr):
 
 # --- Vergleichen und entscheiden -----------------------------------------------------
 
-def ueblich(satz):
-    return min(abs(satz - 0.07), abs(satz - 0.19)) < 0.0005
+def ueblich(steuer, netto):
+    return any(abs(steuer - netto * satz) <= max(5, netto * 0.0005) for satz in (0.07, 0.19))
+
+
+def nur_auf_rest(r, abzug):
+    """Schlussrechnung: Steht die Umsatzsteuer nur auf dem Rest oder auf dem ganzen Auftrag?"""
+    netto, steuer = r["netto"] or 0, r["steuer"] or 0
+    rest = netto - abzug
+    return bool(abzug and rest > 0 and ueblich(steuer, rest) and (not ueblich(steuer, netto) or abs((r["zahlbetrag"] or 0) - rest - steuer) <= 5))
+
+
+def berechnet(r):
+    """Was eine bestätigte Rechnung mit Umsatzsteuer neu berechnet hat, ohne den Teil aus früheren. Der Zahlbetrag taugt dafür nicht, er kann nach Vorkasse 0 sein."""
+    netto, steuer = r["netto"], r["steuer"] or 0
+    brutto = netto + steuer if not r["abzug"] else netto - r["abzug"] + steuer if nur_auf_rest(r, r["abzug"]) else round((netto - r["abzug"]) * (1 + steuer / netto))
+    # Hat die Kasse weniger gezahlt als verlangt, darf der Rest noch kommen.
+    return brutto - (r["zahlbetrag"] - r["bezahlt"] if r["bezahlt_am"] and 0 < (r["bezahlt"] or 0) < r["zahlbetrag"] else 0)
 
 
 def vergleich(con, e, a, r):
     """Alles ohne Umsatzsteuer: Preis der Bestellung gegen alle Rechnungen, die zu ihr schon bestätigt oder eingereicht sind."""
-    frueher, frueher_brutto = con.execute("SELECT coalesce(sum(netto-abzug),0),coalesce(sum(zahlbetrag),0) FROM rechnungen WHERE einkauf_id=? AND id<>? AND ersetzt_durch IS NULL AND (bestaetigt IS NOT NULL OR eingereicht IS NOT NULL)"
-                          + (" AND coalesce(bestaetigt,eingereicht)<=?" if r["bestaetigt"] else ""), (e["id"], r["id"], *([r["bestaetigt"]] if r["bestaetigt"] else []))).fetchone()
-    netto = r["netto"] or 0
-    # Eine Schlussrechnung nennt oft den ganzen Auftrag. Neu ist dann nur, was über die früheren Rechnungen hinausgeht.
-    abzug = min(r["abzug"], frueher) if not r["bestaetigt"] else r["abzug"]
+    fruehere = con.execute(f"SELECT {SPALTEN} FROM rechnungen WHERE einkauf_id=? AND id<>? AND ersetzt_durch IS NULL AND (bestaetigt IS NOT NULL OR eingereicht IS NOT NULL)"
+                           + (" AND coalesce(bestaetigt,eingereicht)<=?" if r["bestaetigt"] else "") + " ORDER BY id", (e["id"], r["id"], *([r["bestaetigt"]] if r["bestaetigt"] else []))).fetchall()
+    frueher, netto, steuer = sum(x["netto"] - x["abzug"] for x in fruehere), r["netto"] or 0, r["steuer"] or 0
+    fest = r["bestaetigt"] or r["eingereicht"]
+    # Eine Schlussrechnung nennt oft den ganzen Auftrag. Neu ist dann nur, was über die enthaltenen Rechnungen hinausgeht.
+    drin = [] if fest else [x for x in fruehere if str(x["id"]) in r["enthaelt"].split(",")]
+    abzug = r["abzug"] if fest else min(netto, sum(x["netto"] - x["abzug"] for x in drin))
+    rest = nur_auf_rest(r, abzug)
+    hoechstens = max(0, netto - abzug + steuer if rest else netto + steuer - sum(map(berechnet, drin)))
+    # Wird trotz Abzug mehr verlangt, als übrig bleibt, ist das Mehrpreis. Sonst ließe er sich dort verstecken.
+    ueber = (r["zahlbetrag"] or 0) - hoechstens if drin and (r["zahlbetrag"] or 0) > hoechstens + 5 else 0
     gesamt = frueher + netto - abzug
     # Mehrpreis nur, soweit er aus dieser Rechnung kommt: Ein früherer ist schon begründet.
-    mehr = r["mehr"] if r["bestaetigt"] or r["eingereicht"] else max(0, min(gesamt - a["preis"], netto - abzug))
-    satz = r["steuer"] / netto if netto and r["steuer"] is not None else None
-    hoechstens = netto + (r["steuer"] or 0)
-    if abzug:
-        # Die Umsatzsteuer steht auf den ganzen Auftrag oder nur auf den Rest.
-        rest = (r["steuer"] or 0) / (netto - abzug) if netto > abzug else 0
-        nur_rest = ueblich(rest) and not ueblich(satz or 0)
-        hoechstens = netto - abzug + r["steuer"] if nur_rest else hoechstens - frueher_brutto
-        satz = rest if nur_rest else satz
-    # Mehr als 19 Prozent Umsatzsteuer gibt es nicht. Was darüber liegt, ist Mehrpreis, sonst ließe er sich dort verstecken.
-    zuviel = max(0, (r["steuer"] or 0) - (netto * 19 + 50) // 100 - 5)
-    if not (r["bestaetigt"] or r["eingereicht"]):
+    mehr = r["mehr"] if fest else max(0, min(gesamt - a["preis"], netto - abzug))
+    satz = (steuer / (netto - abzug) if rest else steuer / netto) if netto and r["steuer"] is not None else None
+    # Mehr als 19 Prozent Umsatzsteuer gibt es nicht. Auch was darüber liegt, ist Mehrpreis.
+    zuviel = max(0, steuer - (netto * 19 + 50) // 100 - 5) + ueber
+    if not fest:
         mehr += zuviel
-    return {"frueher": frueher, "gesamt": gesamt, "mehr": mehr, "weniger": max(0, a["preis"] - gesamt), "steuer": round(a["preis"] * min(satz, 0.19)) if satz is not None else None,
-            "wert": gesamt + zuviel, "ueber_grenze": gesamt + zuviel > grenze(e["art"]) and mehr > 0, "satz": satz, "abzug": abzug, "hoechstens": max(0, hoechstens)}
+    # Fragen, sobald die Rechnung die früheren enthalten könnte. Kleinere Teilrechnungen laufen ohne Frage durch.
+    frage = bool(offen(r) and r["enthaelt"] == "" and fruehere and (netto >= frueher or (mehr and netto >= min(x["netto"] - x["abzug"] for x in fruehere))))
+    return {"frueher": frueher, "fruehere": fruehere, "frage": frage, "gesamt": gesamt, "mehr": mehr, "ueber": ueber, "hoechstens": hoechstens, "abzug": abzug, "weniger": max(0, a["preis"] - gesamt),
+            "steuer": round(a["preis"] * min(satz, 0.19)) if satz is not None else None, "wert": gesamt + zuviel, "ueber_grenze": gesamt + zuviel > grenze(e["art"]) and mehr > 0, "satz": satz}
 
 
 def auffaellig(r, a, v):
@@ -194,7 +210,7 @@ def auffaellig(r, a, v):
     if not r["zahlbetrag"]:
         punkte.append("Laut Rechnung ist nichts mehr zu zahlen. Vermerken Sie sie nach dem Bestätigen als bezahlt.")
     if r["quelle"] == "geaendert":
-        punkte.append("Die Beträge wurden von Hand geändert und weichen von der E-Rechnung ab.")
+        punkte.append("Nummer, Anbieter oder Beträge wurden von Hand geändert und weichen von der E-Rechnung ab.")
     if r["faellig"] and r["faellig"] < date.today().isoformat() and not r["bezahlt_am"]:
         punkte.append(f"Die Rechnung war am {h.datum(r['faellig'])} fällig.")
     if v["ueber_grenze"]:
@@ -205,17 +221,27 @@ def auffaellig(r, a, v):
 def freigabe_noetig(v, e, r, zwilling=()):
     """Grund für die zweite Person oder leer. Ohne Regel der Gemeinde oder unter ihrer Grenze entscheidet eine Person allein, außer bei doppelter Rechnungsnummer."""
     if zwilling or r["gleiche"] and r["eingereicht"]:
-        return "Die Rechnungsnummer gibt es schon"
+        return "Diese Rechnung oder ihre Nummer gibt es schon"
     ab = g.nutzer["freigabe_ab"]
     if ab is None or v["wert"] < ab:
         return ""
     return (f"{briefe.genau(v['mehr'])} mehr als bestellt" if v["mehr"] else "Der Auftrag wurde nachgetragen und hatte noch keine Freigabe" if e["nachgetragen"]
-            else "Beträge weichen von der E-Rechnung ab" if r["quelle"] == "geaendert" else "")
+            else "Angaben weichen von der E-Rechnung ab" if r["quelle"] == "geaendert" else "")
 
 
 def doppelt(con, r):
-    """Andere Rechnungen desselben Anbieters mit derselben Nummer."""
-    return [x for x in liste(con, "r.id<>? AND r.ersetzt_durch IS NULL AND r.nummer<>'' ORDER BY r.id", r["id"]) if gleiche_nummer(x["nummer"], r["nummer"]) and gleicher_name(x["anbieter"], r["anbieter"])]
+    """Andere Rechnungen desselben Anbieters mit derselben Nummer oder aus derselben Datei."""
+    datei = {z["id"] for z in con.execute("SELECT id FROM rechnungen WHERE gemeinde_id=? AND id<>? AND datei=(SELECT datei FROM rechnungen WHERE id=?)", (r["gemeinde_id"], r["id"], r["id"]))}
+    return [x for x in liste(con, "r.id<>? AND r.ersetzt_durch IS NULL AND r.nummer<>'' ORDER BY r.id", r["id"]) if x["id"] in datei or gleiche_nummer(x["nummer"], r["nummer"]) and gleicher_name(x["anbieter"], r["anbieter"])]
+
+
+def rueckgaben(con):
+    """Rechnungen, die schon einmal bei der Kasse waren. Sie dürfen dort nicht ein zweites Mal bezahlt werden."""
+    return con.execute("SELECT z.*,a.ersetzt_durch FROM rueckgaben z JOIN uebergaben u ON u.id=z.uebergabe_id LEFT JOIN rechnungen a ON a.id=z.rechnung_id WHERE u.gemeinde_id=? ORDER BY z.id", (g.nutzer["gemeinde_id"],)).fetchall()
+
+
+def schon_uebergeben(zurueck, r):
+    return sorted({z["uebergabe_id"] for z in zurueck if r["id"] in (z["rechnung_id"], z["ersetzt_durch"]) or gleiche_nummer(z["nummer"], r["nummer"]) and gleicher_name(z["anbieter"], r["anbieter"])})
 
 
 def angaben_formular():
@@ -242,13 +268,15 @@ def rechnung(r_nr):
         elif not (r["geprueft"] and ansicht != "angaben") and offen(r) and g.schreiben:
             ansicht = "angaben"
         else:
-            ansicht = ansicht if ansicht in ("begruenden", "dazu") else ""
+            ansicht = ansicht if ansicht == "begruenden" else ""
         v = vergleich(con, e, a, r) if r["geprueft"] else None
         eigen = g.nutzer["id"] in (r["von"], r["eingereicht_von"], e["von"])
         zwilling = doppelt(con, r) if v and not (r["ersetzt_durch"] or r["bestaetigt"]) else []
-        # Früher berechnet und jetzt mehr als bestellt: Das ist meist eine Schlussrechnung über den ganzen Auftrag.
-        abschlag = bool(v and offen(r) and v["mehr"] and v["frueher"] > v["abzug"] and r["netto"] >= v["frueher"] and not ansicht)
-        inhalt = dict(r=r, e=e, a=a, v=v, ansicht=ansicht, form=form, punkte=auffaellig(r, a, v) if v and not r["ersetzt_durch"] else [], freigabe=v and freigabe_noetig(v, e, r, zwilling), zwilling=zwilling, abschlag=abschlag, gleiche=GLEICHE, ki_weg=ki.weg(con) if g.schreiben else "",
+        punkte = auffaellig(r, a, v) if v and not r["ersetzt_durch"] else []
+        war = schon_uebergeben(rueckgaben(con), r) if v and not r["ersetzt_durch"] and not r["bezahlt_am"] else []
+        if war:
+            punkte.insert(0, f"Diese Rechnung war schon in Übergabe {' und '.join(map(str, war))}. Bitte klären Sie mit der Kasse, dass sie nicht zweimal bezahlt wird.")
+        inhalt = dict(r=r, e=e, a=a, v=v, ansicht=ansicht, form=form, punkte=punkte, freigabe=v and freigabe_noetig(v, e, r, zwilling), zwilling=zwilling, summe=(r["zahlbetrag"] or 0) + sum(x["zahlbetrag"] or 0 for x in zwilling), gleiche=GLEICHE, ki_weg=ki.weg(con) if g.schreiben else "",
                       ohne_ki=request.args.get("ohne_ki"), darf=g.freigeben and not eigen,
                       zurueckziehen=g.schreiben and g.nutzer["id"] == r["eingereicht_von"], namen={z["id"]: z["name"] for z in con.execute("SELECT id,name FROM nutzer WHERE gemeinde_id=?", (e["gemeinde_id"],))},
                       historie=h.verlauf(con, e["id"]), heute=date.today().isoformat(), schritt=0 if e["nachgetragen"] else 6, fehler=fehler)
@@ -280,23 +308,21 @@ def handeln(con, r, e, a):
             return None, "Zu zahlen ist mehr als Netto und Umsatzsteuer zusammen. Bitte prüfen Sie die Beträge.", "angaben", roh
         gleich = all(r[k] == x for k, x in w.items())
         aus_datei = r["quelle"] in ("erechnung", "geaendert")
-        quelle = r["quelle"] if gleich else "hand" if not aus_datei else "geaendert" if any(r[k] not in (None, w[k]) for k in ("netto", "steuer", "zahlbetrag")) else r["quelle"]
-        return setzen("Aus der E-Rechnung gelesene Angaben geändert" if aus_datei and not gleich else "Angaben zur Rechnung geprüft", **w, geprueft=1, angehalten=0, hinweis="", quelle=quelle, abzug=0, gleiche="", gleich_grund="")
+        quelle = r["quelle"] if gleich else "hand" if not aus_datei else "geaendert" if any(r[k] not in (None, w[k]) for k in ("netto", "steuer", "zahlbetrag")) or (r["nummer"] and not gleiche_nummer(r["nummer"], w["nummer"])) or (r["anbieter"] and not gleicher_name(r["anbieter"], w["anbieter"])) else r["quelle"]
+        return setzen("Aus der E-Rechnung gelesene Angaben geändert" if aus_datei and not gleich else "Angaben zur Rechnung geprüft", **w, geprueft=1, angehalten=0, hinweis="", quelle=quelle, enthaelt="", gleiche="", gleich_grund="")
     if was == "entfernen" and offen(r):
         con.execute("UPDATE rechnungen SET ersetzt_durch=NULL,fassung=fassung+1 WHERE ersetzt_durch=?", (r["id"],))
         con.execute("DELETE FROM rechnungen WHERE id=?", (r["id"],))
         h.protokoll(con, f"Rechnung {r['nummer'] or 'ohne Nummer'} entfernt", e["id"])
         return redirect(url_for("rechnungen_seite", nr=e["id"])), "", "", None
-    if was == "abziehen" and offen(r) and r["geprueft"]:
-        frueher = vergleich(con, e, a, r)["frueher"]
-        if not frueher or r["netto"] < frueher:
-            return hier, "", "", None
-        v = vergleich(con, e, a, {**dict(r), "abzug": frueher})
-        if r["zahlbetrag"] > v["hoechstens"] + 5:
-            return None, f"Nach Abzug der früheren Rechnungen wären höchstens {briefe.genau(v['hoechstens'])} zu zahlen, in der Rechnung stehen {briefe.genau(r['zahlbetrag'])}. Der Abschlag ist dort offenbar nicht abgezogen. Bitte klären Sie das mit dem Anbieter.", "", None
-        return setzen(f"Schlussrechnung {r['nummer']}: {briefe.genau(frueher)} aus früheren Rechnungen abgezogen", abzug=frueher)
-    if was == "nicht_abziehen" and offen(r) and r["abzug"]:
-        return setzen("Abzug früherer Rechnungen zurückgenommen", abzug=0)
+    if was in ("abziehen", "dazu", "neu_fragen") and offen(r) and r["geprueft"]:
+        if was != "abziehen":
+            return setzen("Rechnung kommt zu den früheren dazu" if was == "dazu" else "Auswahl der enthaltenen Rechnungen zurückgenommen", enthaelt="-" if was == "dazu" else "")
+        drin = [x for x in vergleich(con, e, a, r)["fruehere"] if str(x["id"]) in request.form.getlist("enthaelt")]
+        abzug = sum(x["netto"] - x["abzug"] for x in drin)
+        if not drin or abzug > r["netto"]:
+            return None, "Bitte wählen Sie aus, welche früheren Rechnungen enthalten sind." if not drin else "Die ausgewählten Rechnungen sind zusammen höher als diese. Sie kann nicht alle enthalten.", "", None
+        return setzen(f"Schlussrechnung {r['nummer']}: enthält {', '.join(x['nummer'] for x in drin)}, zusammen {briefe.genau(abzug)}", enthaelt=",".join(str(x["id"]) for x in drin))
     if was == "klaeren" and offen(r):
         return setzen("Rechnung angehalten, Klärung mit dem Anbieter", angehalten=1)
     if was == "weiter" and offen(r):
@@ -305,15 +331,15 @@ def handeln(con, r, e, a):
         v, grund = vergleich(con, e, a, r), h.text("grund", 2000, True)
         form = {"grund": grund, "ware": request.form.get("ware") == "1", "gleiche": request.form.get("gleiche", ""), "gleich_grund": h.text("gleich_grund", 500, True)}
         ansicht = "begruenden" if v["mehr"] else ""
+        if v["frage"]:
+            return None, "Bitte entscheiden Sie zuerst, ob diese Rechnung frühere schon enthält.", "", None
         zwilling = doppelt(con, r)
-        if r["zahlbetrag"] > v["hoechstens"] + 5:
-            return None, "Zu zahlen ist mehr, als sich aus Netto, Umsatzsteuer und früheren Rechnungen ergibt. Bitte klären Sie das mit dem Anbieter oder berichtigen Sie die Angaben.", "", form
+        if r["zahlbetrag"] > r["netto"] + r["steuer"] + 5:
+            return None, "Zu zahlen ist mehr als Netto und Umsatzsteuer zusammen. Bitte klären Sie das mit dem Anbieter oder berichtigen Sie die Angaben.", "", form
         if zwilling and (form["gleiche"] not in GLEICHE or len(re.findall(r"\w", form["gleich_grund"])) < 10):
             return None, f"Die Rechnung {r['nummer']} von {r['anbieter']} gibt es schon bei Einkauf Nr. {zwilling[0]['einkauf_id']}. Bitte prüfen Sie, ob sie doppelt gestellt wurde. Wenn nicht, wählen Sie den Grund aus und begründen ihn.", ansicht, form
         if zwilling and form["gleiche"] == "sammel" and any(x["einkauf_id"] == e["id"] for x in zwilling):
             return None, "Beide Rechnungen gehören zu diesem Einkauf. Eine Sammelrechnung gilt für mehrere Einkäufe.", ansicht, form
-        if zwilling and form["gleiche"] == "sammel" and any(x["zahlbetrag"] == r["zahlbetrag"] for x in zwilling):
-            return None, "Bei beiden Einkäufen steht derselbe Betrag. Tragen Sie bei einer Sammelrechnung überall nur den Anteil des jeweiligen Einkaufs ein, sonst wird sie doppelt bezahlt.", ansicht, form
         if not form["ware"]:
             return None, "Bitte bestätigen Sie, dass alles angekommen und in Ordnung ist. Fehlt noch etwas, warten Sie mit der Rechnung.", ansicht, form
         if v["mehr"] and len(re.findall(r"\w", grund)) < 10:
@@ -331,6 +357,8 @@ def handeln(con, r, e, a):
         if was in ("freigeben", "zurueckgeben"):
             if not g.freigeben or g.nutzer["id"] in (r["von"], r["eingereicht_von"], e["von"]):
                 abort(403)
+            if was == "freigeben" and vergleich(con, e, a, {**dict(r), "eingereicht": None})["mehr"] > r["mehr"]:
+                return None, "Seit dem Einreichen hat sich eine andere Rechnung zu diesem Einkauf geändert, der Mehrpreis stimmt nicht mehr. Bitte geben Sie die Rechnung zurück, damit sie neu geprüft wird.", "", None
             if was == "freigeben":
                 return setzen(f"Rechnung {r['nummer']} freigegeben", bestaetigt=jetzt, bestaetigt_von=r["eingereicht_von"], freigegeben_von=g.nutzer["id"])
             hinweis = h.text("hinweis", 500, True)

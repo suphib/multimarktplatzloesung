@@ -158,7 +158,7 @@ def bestellung(con, e):
                 con.execute(f"INSERT INTO bestellungen (einkauf_id,{','.join(FELDER)}) VALUES (?,?,?,?,?,?) ON CONFLICT (einkauf_id) DO UPDATE SET " + ",".join(f"{f}=excluded.{f}" for f in FELDER), (e["id"], *(neu[f] for f in FELDER)))
                 # In der Akte bleibt das Schreiben, das die Person heruntergeladen hat, solange sich nichts geändert hat.
                 if was == "pdf" or not b["schreiben"] or neu != vorher:
-                    blatt, vom = schreiben(e, b, a, heute if was == "pdf" else am), heute if was == "pdf" else am
+                    blatt, vom = schreiben(e, b, a, heute), heute
                     con.execute("UPDATE bestellungen SET schreiben=?,pruefsumme=?,schreiben_vom=? WHERE einkauf_id=?", (blatt, hashlib.sha256(blatt).hexdigest(), vom, e["id"]))
                     if b["schreiben"] and was != "pdf":
                         h.protokoll(con, "Bestellschreiben neu erstellt, weil die Angaben geändert wurden", e["id"])

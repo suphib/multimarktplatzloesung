@@ -100,8 +100,8 @@ SPALTEN = {
                   "hinweis": "TEXT NOT NULL DEFAULT ''", "nachgetragen": "INTEGER NOT NULL DEFAULT 0", "auftrag_am": "TEXT", "uebung": "TEXT NOT NULL DEFAULT ''",
                   "ki_werte": "INTEGER NOT NULL DEFAULT 0", "ki_text": "INTEGER NOT NULL DEFAULT 0"},
     "bestellungen": {"schreiben_vom": "TEXT NOT NULL DEFAULT ''"},
-    # abzug: Betrag früherer Rechnungen, den eine Schlussrechnung noch einmal nennt.
-    "rechnungen": {"abzug": "INTEGER NOT NULL DEFAULT 0", "gleiche": "TEXT NOT NULL DEFAULT ''", "gleich_grund": "TEXT NOT NULL DEFAULT ''"},
+    # abzug: Betrag früherer Rechnungen, den eine Schlussrechnung noch einmal nennt, festgehalten beim Bestätigen. enthaelt: ihre Nummern, „-“ für keine, leer für noch nicht gefragt.
+    "rechnungen": {"abzug": "INTEGER NOT NULL DEFAULT 0", "enthaelt": "TEXT NOT NULL DEFAULT ''", "gleiche": "TEXT NOT NULL DEFAULT ''", "gleich_grund": "TEXT NOT NULL DEFAULT ''"},
 }
 ROLLEN = {"bearbeiten": "Einkäufe bearbeiten", "freigeben": "Bearbeiten und freigeben", "leiten": "Freigeben, Regeln und Personen verwalten", "pruefen": "Nur lesen, für die Prüfung"}
 
@@ -469,7 +469,7 @@ def uebersicht():
     lage = {"arbeit": [e for e in liste if not e["fertig"] and not e["eingereicht"]], "freigabe": [e for e in liste if e["eingereicht"] and not e["fertig"]], "fertig": [e for e in liste if e["fertig"]]}
     jahr, zeige, suche = date.today().year, request.args.get("zeige", ""), sauber(request.args.get("suche", ""), 100)
     zeige = zeige if zeige in lage else ""
-    worte = suche.casefold().split()
+    worte = re.sub(r"^nr\.?\s*(?=\d)", "", suche.casefold()).split()
     treffer = [e for e in lage.get(zeige, liste) if all(w in f"{e['id']} {e['bedarf']} {e['anbieter'] or ''}".casefold() for w in worte)]
     sichtbar = treffer if request.args.get("alles") else treffer[:JE_SEITE]
     return render_template("uebersicht.html", liste=sichtbar, mehr=len(treffer) - len(sichtbar), alle=len(liste), zahl={k: len(v) for k, v in lage.items()}, zeige=zeige, suche=suche, jahr=jahr,

@@ -120,13 +120,13 @@ def pruefblatt(gemeinde, nr, bedarf, bestellt, r, bestaetigt_von, freigegeben_vo
     pdf.absatz("Prüfung der Rechnung", "B", 20, 6)
     pdf.angaben([z for z in (("Bestellt", zeile(bedarf, 200)), ("Bestellwert", f"{genau(bestellt)} ohne Umsatzsteuer"), ("Rechnung von", r["anbieter"]), ("Rechnungsnummer", r["nummer"]),
                              ("Rechnungsdatum", datum(r["datum"])), ("Ohne Umsatzsteuer", genau(r["netto"])), ("Davon schon berechnet", genau(r["abzug"]) if r["abzug"] else ""), ("Umsatzsteuer", genau(r["steuer"])), ("Zu zahlen", genau(r["zahlbetrag"])),
-                             ("Fällig am", datum(r["faellig"])), ("Mehr als bestellt", genau(r["mehr"]) if r["mehr"] else "nein"), ("Beträge", "gegenüber der E-Rechnung von Hand geändert" if r["quelle"] == "geaendert" else "")) if z[1]], (34, 66))
+                             ("Fällig am", datum(r["faellig"])), ("Mehr als bestellt", genau(r["mehr"]) if r["mehr"] else "nein"), ("Angaben", "gegenüber der E-Rechnung von Hand geändert" if r["quelle"] == "geaendert" else "")) if z[1]], (34, 66))
     if r["begruendung"]:
         pdf.absatz("Begründung für den Mehrpreis", "B", 14, 7)
         pdf.absatz(r["begruendung"], davor=2)
     if r["gleiche"]:
-        pdf.absatz("Gleiche Rechnungsnummer", "B", 14, 7)
-        pdf.absatz(f"{ {'sammel': 'Sammelrechnung für mehrere Einkäufe. Hier steht nur der Anteil dieses Einkaufs.', 'berichtigt': 'Der Anbieter hat dieselbe Nummer noch einmal verwendet.'}[r['gleiche']] } {r['gleich_grund']}", davor=2)
+        pdf.absatz("Nummer oder Datei lag schon vor", "B", 14, 7)
+        pdf.absatz(f"{ {'sammel': 'Sammelrechnung für mehrere Einkäufe. Hier steht nur der Anteil dieses Einkaufs.', 'berichtigt': 'Es ist trotzdem eine eigene Rechnung.'}[r['gleiche']] } {r['gleich_grund']}", davor=2)
     pdf.absatz("Bestätigt", "B", 14, 7)
     pdf.absatz("Die Leistung aus dieser Rechnung ist vollständig angekommen und in Ordnung.", davor=2)
     pdf.absatz(f"Bestätigt im Vergabehelfer von {bestaetigt_von}" + (f", freigegeben von {freigegeben_von}" if freigegeben_von else "") + f" am {datum(r['bestaetigt'])}.", davor=2)

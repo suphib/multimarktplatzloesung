@@ -35,10 +35,9 @@ def nach_dem_vermerk(con, z, e, ordner, namen):
         z.writestr(datei, r["datei"])
         ergebnis["rechnungen"].append({"nummer": r["id"], "rechnungsnummer": r["nummer"], "rechnung_von": r["anbieter"], "datum": r["datum"], "faellig": r["faellig"], "netto_euro": euro(r["netto"]), "umsatzsteuer_euro": euro(r["steuer"]),
                                        "zu_zahlen_euro": euro(r["zahlbetrag"]), "mehr_als_bestellt_euro": euro(r["mehr"]), "davon_schon_berechnet_euro": euro(r["abzug"]), "gleiche_nummer": {"sammel": "Sammelrechnung", "berichtigt": "Nummer vom Anbieter noch einmal verwendet"}.get(r["gleiche"]), "begruendung_zur_nummer": r["gleich_grund"],
-                                       "von_der_kasse_zurueck": [{"uebergabe": x["uebergabe_id"], "grund": x["grund"], "am": x["erstellt"], "von": namen.get(x["von"])} for x in con.execute("SELECT * FROM rueckgaben WHERE rechnung_id=? ORDER BY id", (r["id"],))],
                                        "begruendung": r["begruendung"], "hinweis": r["hinweis"], "hinzugefuegt_am": r["erstellt"], "hinzugefuegt_von": namen.get(r["von"]),
                                        "ersetzt_durch": r["ersetzt_durch"], "angehalten": bool(r["angehalten"]), "angaben_geprueft": bool(r["geprueft"]),
-                                       "herkunft_der_angaben": {"erechnung": "E-Rechnung", "geaendert": "E-Rechnung, Beträge von Hand geändert", "ki": "KI-Vorschlag"}.get(r["quelle"], "von Hand"), "eingereicht_am": r["eingereicht"], "eingereicht_von": namen.get(r["eingereicht_von"]), "bestaetigt_am": r["bestaetigt"], "bestaetigt_von": namen.get(r["bestaetigt_von"]),
+                                       "herkunft_der_angaben": {"erechnung": "E-Rechnung", "geaendert": "E-Rechnung, Angaben von Hand geändert", "ki": "KI-Vorschlag"}.get(r["quelle"], "von Hand"), "eingereicht_am": r["eingereicht"], "eingereicht_von": namen.get(r["eingereicht_von"]), "bestaetigt_am": r["bestaetigt"], "bestaetigt_von": namen.get(r["bestaetigt_von"]),
                                        "freigegeben_von": namen.get(r["freigegeben_von"]), "uebergabe": r["uebergabe_id"], "bezahlt_am": r["bezahlt_am"], "bezahlt_euro": euro(r["bezahlt"]), "dateiname": r["dateiname"], "datei": datei})
     return ergebnis
 
@@ -74,7 +73,8 @@ def ausgeben(nr, ziel):
                     z.writestr(datei, v["datei"])
                 vertraege.append({"gegenstand": v["titel"], "partner": v["partner"], "laeuft_bis": v["laeuft_bis"], "kuendigungsfrist_monate": v["frist"], "verlaengerung_monate": v["verlaengert"], "kosten_im_jahr_netto_euro": euro(v["kosten"]),
                                   "gekuendigt_am": v["gekuendigt"], "gekuendigt_zum": v["gekuendigt_zum"], "laeuft_weiter_entschieden_fuer_termin": v["geprueft_bis"] or None, "eingetragen_von": namen.get(v["von"]), "eingetragen_am": v["erstellt"], "dateiname": v["dateiname"], "datei": datei})
-            uebergaben = [{"nummer": u["id"], "am": u["erstellt"], "von": namen.get(u["von"])} for u in con.execute("SELECT * FROM uebergaben WHERE gemeinde_id=? ORDER BY id", (nr,))]
+            uebergaben = [{"nummer": u["id"], "am": u["erstellt"], "von": namen.get(u["von"]), "von_der_kasse_zurueck": [{"rechnungsnummer": x["nummer"], "rechnung_von": x["anbieter"], "zu_zahlen_euro": euro(x["zahlbetrag"]), "einkauf": x["einkauf_id"], "grund": x["grund"], "am": x["erstellt"], "von": namen.get(x["von"])}
+                                                                                                              for x in con.execute("SELECT * FROM rueckgaben WHERE uebergabe_id=? ORDER BY id", (u["id"],))]} for u in con.execute("SELECT * FROM uebergaben WHERE gemeinde_id=? ORDER BY id", (nr,))]
             buchungen = [{"tag": b["tag"], "name": b["name"], "verwendungszweck": b["zweck"], "betrag_euro": euro(b["betrag"])} for b in con.execute("SELECT * FROM buchungen WHERE gemeinde_id=? ORDER BY id", (nr,))]
             auszuege = [{"stand": x["tag"], "buchungen": x["gelesen"], "passend": x["passt"], "unklar": x["unklar"], "gelesen_am": x["erstellt"], "gelesen_von": namen.get(x["von"])}
                         for x in con.execute("SELECT * FROM auszuege WHERE gemeinde_id=? ORDER BY id", (nr,))]
