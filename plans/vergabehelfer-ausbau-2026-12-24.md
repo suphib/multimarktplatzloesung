@@ -72,8 +72,18 @@ Leistungsbeschreibung, Bestellschreiben, Verträge und Fristen, Rechnung (PDF, X
 - Rückweg an einer Kopie der Datenbank geprüft: Image `-5` läuft mit der erweiterten Datenbank von `-6`. Image `-6` läuft mit der Datenbank von `-8`, ebenfalls geprobt.
 - Vertragszusatz `docs/vertrag/avv-zusatz-rechnungen-2026-12.html` (von Suphi am 24.12.2026 freigegeben, ebenso Hauptvereinbarung und Nutzungsbedingungen) (PDF daneben) für Rechnungen, Kasse und Verträge. Hauptvereinbarung an zwei Stellen ergänzt (Anfragen und Bestellungen, Ergänzen der Anforderungen durch KI). Beides wartet auf Suphis Ja.
 
+## Stand 24.12.2026, 14:20: KI verbunden, Verträge gültig
+
+- Hauptvereinbarung, Zusatz und Nutzungsbedingungen von Suphi freigegeben, Fassung 2026-12, PDFs neu erzeugt und angesehen.
+- Rechnungen, Kasse und Verträge: im eigenen Zugang freigeschaltet. Jede weitere Gemeinde erst nach Unterschrift, Menü „Gemeinden“ (Knopf im Browser geprüft).
+- ChatGPT-Abo angemeldet, Brücke `vergabehelfer-abo:20261224-2`: Der Starthinweis zu `code_mode_host` wurde fälschlich als unerlaubter Schritt verworfen.
+- Mit erfundenen Daten im Browser geprüft: Assistent (anlegen, nachfragen, Freigeben und Löschen abgelehnt, Überblick über 20 Einkäufe in 31 Sekunden, Fachfremdes abgelehnt), Angebot aus PDF auslesen (auch mit untergeschobenem Befehl), Anfrage ergänzen.
+- Zweite Sicherung: erste Kopie auf 194.117.224.100 unter `/opt/backups/vergabehelfer/`, Prüfsumme gleich. Nächtlicher Lauf fehlt noch. Beim Bau dort ebenfalls höchstens 14 Tage behalten (Ziffer 12 der Vereinbarung).
+
 ### Bei Suphi
-- Ja zu AVV, Zusatz und Nutzungsbedingungen. ChatGPT-Anmeldung für den Assistenten („bereit“). Anfrage an 24fire absenden. Zweite Sicherungskopie auf .100. DNS-Eintrag dlr-demo.wp-workers.de entfernen. Search-Console-Zugriff.
+- Ja zu einem eigenen, beschränkten Zugang zwischen den Servern für die nächtliche Kopie.
+- Ja zu einer Probe des Assistenten über Azure in der EU mit erfundenen Daten. Danach `WEB_ASSISTENT=1`.
+- Assistenten im eigenen Zugang unter „Einstellungen“ einschalten. Anfrage an 24fire absenden (macht er später). DNS-Eintrag dlr-demo.wp-workers.de entfernen. Search-Console-Zugriff.
 
 ### Nicht geprüft
-- Freischaltung der gesperrten Bereiche durch den Betreiber im Browser (nur Tests). Azure-Weg des Assistenten.
+- Azure-Weg des Assistenten.

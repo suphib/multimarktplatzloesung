@@ -9,6 +9,8 @@ const LEITUNG = process.env.LEITUNG ?? '/leitung/abo.sock';
 const AUS = ['shell_tool', 'unified_exec', 'apps', 'plugins', 'remote_plugin', 'browser_use', 'browser_use_external', 'browser_use_full_cdp_access', 'in_app_browser', 'computer_use',
   'image_generation', 'view_image', 'multi_agent', 'hooks', 'goals', 'code_mode_host', 'tool_suggest', 'skill_mcp_dependency_install', 'workspace_dependencies', 'sleep_tool', 'shell_snapshot'];
 const ERLAUBT = new Set(['agent_message', 'reasoning']);
+// Kommt bei jedem Start, weil code_mode_host oben abgeschaltet ist. Kein Schritt der KI.
+const HINWEIS = 'Code Mode is unavailable because code-mode host is disabled';
 const GRENZE = 200_000;
 let laufend = 0;
 
@@ -31,7 +33,8 @@ function fragen({ text, schema, sekunden }) {
         if (code !== 0) throw new Error(`Codex endete mit ${code}: ${fehler.replace(/\s+/g, ' ')}`);
         // Hat das Modell trotz Sperre etwas anderes getan als geantwortet, wird die Antwort verworfen.
         for (const z of zeilen.split('\n').filter(Boolean)) {
-          const art = JSON.parse(z).item?.type;
+          const schritt = JSON.parse(z).item, art = schritt?.type;
+          if (art === 'error' && schritt.message?.startsWith(HINWEIS)) continue;
           if (art && !ERLAUBT.has(art)) throw new Error(`Unerlaubter Schritt: ${art}`);
         }
         gut(JSON.parse(readFileSync(ziel, 'utf8')));
