@@ -92,7 +92,7 @@ def anlegen(con, nutzer_id):
         zeit = (datetime.combine(tag_vor(ab), datetime.min.time()).replace(hour=10) if ab is not None else datetime.now() - timedelta(minutes=5)).isoformat(timespec="seconds")
         art = f.get("art", "leistung")
         nr = con.execute("INSERT INTO einkaeufe (gemeinde_id,bedarf,art,wert,warengruppe,uebung,begruendung,hinweis,von,erstellt,ki_werte) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                         (m, f["bedarf"], art, f["wert"], f["gruppe"], f["uebung"], f.get("grund", ""), f.get("hinweis", ""), anna, zeit, f.get("ki", 0))).lastrowid
+                         (m, f["bedarf"], art, f["wert"], f["gruppe"], f["uebung"].replace(" €", "\u00a0€"), f.get("grund", ""), f.get("hinweis", ""), anna, zeit, f.get("ki", 0))).lastrowid
         notiz(nr, anna, "Einkauf angelegt", zeit, "KI-Assistent" if f.get("ki") else "")
         nummern = [con.execute("INSERT INTO angebote (einkauf_id,anbieter,preis,lieferzeit,geprueft,dateiname,datei) VALUES (?,?,?,?,?,?,?)",
                                (nr, *a, *(("Angebot-Streusalz.pdf", beispiel_pdf()) if f.get("pdf") == i else (None, None)))).lastrowid for i, a in enumerate(f["angebote"])]
