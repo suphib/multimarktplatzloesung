@@ -40,4 +40,4 @@ Leistungsbeschreibung, Bestellschreiben, Verträge und Fristen, Rechnung (PDF, X
 - Prüfung durch Opus: Befunde 1 bis 18 und 20 behoben oder entschärft. Offen: 8 (Lockern der Freigaberegel ist für Prüfende sichtbar, braucht aber keine zweite Bestätigung), 19 (eine Leitung kann fremde Adressen anlegen; neue Personen erst nach eigener Bestätigung zählen), 21 (Spielwiese erzeugt Vermerke unter Schreibsperre, Dauer nicht gemessen).
 - Assistent wartet auf die einmalige Anmeldung der Abo-Brücke durch Suphi, danach testen und `WEB_ASSISTENT=1` setzen. Azure-Weg des Assistenten vor der ersten echten Gemeinde einmal prüfen.
 - AVV (EU statt Deutschland) und Nutzungsbedingungen für den Test: Entwürfe bei Suphi zum Lesen, noch nicht verwenden.
-- Als Nächstes: Stufe 2.
+- Stufe 2: Entwurf liegt im Design-Artifact auf der Seite „Stufe 2“ (Anfrage, Bestellung, Rechnung prüfen, Kasse und Zahlungen, Vertrag, Bestellschreiben). Wartet auf Suphis Ja, noch nichts gebaut.
