@@ -42,7 +42,7 @@ NICHT_INDEX = {"impressum", "datenschutz"}
 ALT = re.compile(r"(features|integrationen|preise|referenzen|faq|oci-integration|cpv-klassifizierung|agb|anwendungsfaelle|vergleich|rss\.xml)(/.*)?")
 ALT_WISSEN = re.compile(r"(blog|vergaberecht)(/.*)?")
 ORDNER = Path(__file__).parent
-VERSION = hashlib.sha256(b"".join((ORDNER / "static" / n).read_bytes() for n in ("stil.css", "web.css", "anfrage.js"))).hexdigest()[:10]
+VERSION = hashlib.sha256(b"".join((ORDNER / "static" / n).read_bytes() for n in ("stil.css", "web.css", "anfrage.js", *sorted(f"bilder/{p.name}" for p in (ORDNER / "static" / "bilder").iterdir())))).hexdigest()[:10]
 # Der eingebaute Assistent wird erst beworben, wenn er für Gemeinden bereitsteht.
 ASSISTENT = os.environ.get("WEB_ASSISTENT") == "1"
 
