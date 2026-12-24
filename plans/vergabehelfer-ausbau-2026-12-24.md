@@ -70,7 +70,7 @@ Leistungsbeschreibung, Bestellschreiben, Verträge und Fristen, Rechnung (PDF, X
 - Offene Punkte aus Stufe 1 erledigt: 8 (Lockern der Freigaberegel gilt erst nach Bestätigung durch eine zweite Person; gibt es keine, sofort und im Verlauf sichtbar), 19 (Adresse mit anderer Endung nur mit ausdrücklichem Haken, steht im Verlauf), 21 (Schreibsperre beim Anlegen der Spielwiese von 2,5 auf 1,5 Sekunden, Vermerke entstehen vorher).
 - Website: echte Bilder aus dem Programm mit erfundenen Daten (`static/bilder/`, eigene Fassung fürs Handy). Kasse und Verträge kommen darin nicht vor.
 - Rückweg an einer Kopie der Datenbank geprüft: Image `-5` läuft mit der erweiterten Datenbank von `-6`. Image `-6` läuft mit der Datenbank von `-8`, ebenfalls geprobt.
-- Vertragsentwurf `docs/vertrag/avv-zusatz-rechnungen-entwurf.html` (PDF daneben) für Rechnungen, Kasse und Verträge. Hauptvereinbarung an zwei Stellen ergänzt (Anfragen und Bestellungen, Ergänzen der Anforderungen durch KI). Beides wartet auf Suphis Ja.
+- Vertragszusatz `docs/vertrag/avv-zusatz-rechnungen-2026-12.html` (von Suphi am 24.12.2026 freigegeben, ebenso Hauptvereinbarung und Nutzungsbedingungen) (PDF daneben) für Rechnungen, Kasse und Verträge. Hauptvereinbarung an zwei Stellen ergänzt (Anfragen und Bestellungen, Ergänzen der Anforderungen durch KI). Beides wartet auf Suphis Ja.
 
 ### Bei Suphi
 - Ja zu AVV, Zusatz und Nutzungsbedingungen. ChatGPT-Anmeldung für den Assistenten („bereit“). Anfrage an 24fire absenden. Zweite Sicherungskopie auf .100. DNS-Eintrag dlr-demo.wp-workers.de entfernen. Search-Console-Zugriff.
