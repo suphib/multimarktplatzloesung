@@ -3,6 +3,7 @@ import io
 import json
 import re
 import zipfile
+from html.parser import HTMLParser
 from datetime import date, timedelta
 
 import pytest
@@ -395,11 +396,14 @@ def test_kontoauszug_formate():
 
 
 def test_zuordnen_nur_eindeutig():
-    r = lambda nr, betrag, nummer="", name="Büro Süd": dict(id=nr, zahlbetrag=betrag, nummer=nummer, anbieter=name)  # noqa: E731
-    b = lambda betrag, name="", zweck="": dict(betrag=betrag, name=name, zweck=zweck)  # noqa: E731
+    r = lambda nr, betrag, nummer="", name="Büro Süd": dict(id=nr, zahlbetrag=betrag, nummer=nummer, anbieter=name, datum="2026-12-01")  # noqa: E731
+    b = lambda betrag, name="", zweck="", tag="2026-12-20": dict(betrag=betrag, name=name, zweck=zweck, tag=tag)  # noqa: E731
     assert kasse.zuordnen(b(100, zweck="Rechnung RE-77/1"), [r(1, 100, "RE 77-1"), r(2, 100, "RE 78")]) == 1
     assert kasse.zuordnen(b(100, "Büro Süd"), [r(1, 100, "A1"), r(2, 100, "A2")]) is None
     assert kasse.zuordnen(b(98, "Büro Süd"), [r(1, 100)]) is None  # Skonto
+    assert kasse.zuordnen(b(100, "Büro Süd", tag="2026-11-20"), [r(1, 100)]) is None  # vor der Rechnung gezahlt
+    assert kasse.zuordnen(b(100, "Büro Süd", "RE-2026-11"), [r(1, 100, "RE-2026-12")], ["RE-2026-11"]) is None  # nennt eine andere Rechnung
+    assert kasse.zuordnen(b(100, zweck="RE-2026-12"), [r(1, 100, "RE-2026-1")]) is None and kasse.zuordnen(b(100, zweck="RE2026 12 vom 20.12."), [r(1, 100, "RE-2026-12")]) == 1
     assert kasse.zuordnen(b(50, "Büro Süd"), [r(1, 100)]) is False and kasse.zuordnen(b(50, "Stadtwerke"), []) is False
 
 
@@ -408,7 +412,8 @@ def test_zuordnen_nur_eindeutig():
 @pytest.mark.parametrize("ende,frist,verlaengert,heute,bis,danach", [
     ("2027-04-30", 3, 12, "2026-12-24", "2027-01-31", "2028-04-30"), ("2027-04-30", 3, 12, "2027-01-31", "2027-01-31", "2028-04-30"), ("2027-04-30", 3, 12, "2027-02-01", "2028-01-31", "2029-04-30"),
     ("2020-04-30", 3, 12, "2026-12-24", "2027-01-31", "2028-04-30"), ("2027-04-15", 1, 1, "2026-12-24", "2027-03-15", "2027-05-15"), ("2027-02-28", 0, 12, "2026-12-24", "2027-02-28", "2028-02-29"),
-    ("2028-02-29", 6, 12, "2026-12-24", "2027-08-31", "2029-02-28")])
+    ("2028-02-29", 6, 12, "2026-12-24", "2027-08-31", "2029-02-28"),
+    ("2026-12-31", 3, 1, "2026-12-24", "2026-12-31", "2027-04-30")])
 def test_kuendigungstermin(ende, frist, verlaengert, heute, bis, danach):
     t = vertraege.termine({"laeuft_bis": ende, "frist": frist, "verlaengert": verlaengert, "gekuendigt": None, "gekuendigt_zum": None}, date.fromisoformat(heute))
     assert (t["bis"], t["danach"]) == (bis, danach)
@@ -427,12 +432,153 @@ def test_vertrag():
     assert "Kündigen bis" in a.get(ort).text and "4.320" in a.get(ort).text and "Miete Kopierer" in a.get("/").text
     assert fremd.get(f"/vertrag/{v}").status_code == 404 and fremd.post(f"/vertrag/{v}", was="loeschen", fassung="0").status_code == 404 and "Kopierer" not in fremd.get("/vertraege").text
     assert pruefer.get(f"/vertrag/{v}").status_code == 200 and pruefer.post(f"/vertrag/{v}", was="loeschen", fassung="0").status_code == 302 and sql("SELECT 1 FROM vertraege")
+    termin = re.search(r'name="termin" value="([^"]+)"', a.get(f"/vertrag/{v}").text)[1]
     tun_v = lambda was, **w: a.post(f"/vertrag/{v}", was=was, fassung=sql("SELECT fassung FROM vertraege")[0][0], **w)  # noqa: E731
-    assert tun_v("weiter").status_code == 302 and "Miete Kopierer" not in a.get("/").text and "läuft weiter" in a.get(f"/vertrag/{v}").text.replace("weiterläuft", "läuft weiter")
+    assert tun_v("weiter").status_code == 409 and tun_v("weiter", termin=termin).status_code == 302 and "Miete Kopierer" not in a.get("/").text and "läuft weiter" in a.get(f"/vertrag/{v}").text.replace("weiterläuft", "läuft weiter")
     assert a.post(f"/vertrag/{v}", fassung="0", **daten).status_code == 409
     assert tun_v("gekuendigt", zum="x").status_code == 400 and tun_v("gekuendigt", zum=ende).status_code == 302 and "Gekündigt, endet am" in a.get(f"/vertrag/{v}").text
     assert tun_v("zurueck").status_code == 302 and sql("SELECT gekuendigt,laeuft_bis FROM vertraege")[0][:] == (None, ende)
     assert tun_v("loeschen").status_code == 302 and not sql("SELECT 1 FROM vertraege")
+
+
+def test_kuendigungstermin_verstrichen():
+    a = rein("a@example.org")
+    frei()
+    a.post("/vertrag/neu", titel="Kopierer", partner="Technik", laeuft_bis="2024-12-31", frist="3", verlaengert="12", kosten="", einmal="k")
+    assert "verstrichen" not in a.get("/").text  # Beim Eintragen schon vorbei: kein Vorwurf
+    ort = f"/vertrag/{sql('SELECT id FROM vertraege')[0][0]}"
+    sql("UPDATE vertraege SET erstellt='2024-01-01T08:00:00'")
+    text = a.get(ort).text
+    termin = re.search(r'name="termin" value="([^"]+)"', text)[1]
+    assert "Kündigungstermin am" in text and termin < HEUTE and "Kündigungstermin verstrichen" in a.get("/").text and "verstrichen" in a.get("/vertraege").text
+    assert a.post(ort, was="weiter", fassung="0", termin=vertraege.termine({"laeuft_bis": "2024-12-31", "frist": 3, "verlaengert": 12, "gekuendigt": None})["bis"]).status_code == 409
+    assert a.post(ort, was="weiter", fassung="0", termin=termin).status_code == 302 and "Kündigungstermin verstrichen" not in a.get("/").text
+
+
+# --- Befunde der Prüfung vom 24.12.2026 -------------------------------------------------------
+
+class Formulare(HTMLParser):
+    """Sendet wie ein Browser: alle Felder in ihrer Reihenfolge, dazu der gedrückte Knopf an seiner Stelle."""
+    def __init__(self, text):
+        super().__init__()
+        self.alle, self.offen = [], None
+        self.feed(text)
+
+    def handle_starttag(self, art, attr):
+        w = dict(attr)
+        if art == "form":
+            self.offen = []
+            self.alle.append(self.offen)
+        elif self.offen is not None and w.get("name") and art in ("input", "button") and not (w.get("type") == "checkbox" and "checked" not in w):
+            self.offen.append((art, w["name"], w.get("value") or ""))
+
+    def handle_endtag(self, art):
+        if art == "form":
+            self.offen = None
+
+    def druecken(self, wert):
+        form = next(f for f in self.alle if ("button", "was", wert) in f)
+        return [(n, v) for art, n, v in form if art == "input" or (n, v) == ("was", wert)]
+
+
+def druecken(b, pfad, wert):
+    from urllib.parse import urlencode
+    return b.c.post(pfad, data=urlencode(Formulare(b.get(pfad).text).druecken(wert)), content_type="application/x-www-form-urlencoded", headers=KOPF, base_url="https://app.test")
+
+
+def test_knoepfe_wie_im_browser():
+    a = rein("a@example.org")
+    frei()
+    nr = bestellt(a)
+    r = neu(a, nr, beleg())
+    assert druecken(a, f"/rechnung/{r}?ansicht=angaben", "angaben").status_code == 302 and sql("SELECT geprueft FROM rechnungen")[0][0] == 1
+    assert druecken(a, f"/rechnung/{r}?ansicht=angaben", "entfernen").status_code == 302 and not sql("SELECT 1 FROM rechnungen")
+
+
+def test_zweite_person_nicht_umgehbar():
+    a = rein("a@example.org")
+    person("zwei@example.org", "freigeben")
+    frei()
+    sql("UPDATE gemeinden SET freigabe_ab=9999999 WHERE id=1")
+    nr = bestellt(a)
+    sql("UPDATE gemeinden SET freigabe_ab=500000 WHERE id=1")
+    werte = dict(anbieter="Büro Süd GmbH", nummer="RE-4471", datum="2026-12-01", faellig="", netto="7.560", steuer="4.340", zahlbetrag="11.900")
+    # Mehrpreis in der Umsatzsteuer
+    r = neu(a, nr, beleg(1000000))
+    assert tun(a, r, "angaben", **werte).status_code == 302 and "zählt als Mehrpreis" in a.get(f"/rechnung/{r}").text
+    assert tun(a, r, "bestaetigen", ware="1").status_code == 400 and tun(a, r, "bestaetigen", ware="1", grund="Ist so mit dem Anbieter vereinbart").status_code == 302
+    assert sql("SELECT bestaetigt,eingereicht IS NOT NULL,mehr FROM rechnungen")[0][:] == (None, 1, 434000 - 143640 - 5)
+    assert tun(a, r, "zurueckziehen").status_code == 302
+    # Beträge anders als in der E-Rechnung, auch nach einer zweiten Änderung
+    for netto, steuer, zahl in (("7.000", "1.330", "8.330"), ("7.560", "1.436,40", "8.996,40")):
+        assert tun(a, r, "angaben", **{**werte, "netto": netto, "steuer": steuer, "zahlbetrag": zahl}).status_code == 302
+    assert tun(a, r, "bestaetigen", ware="1").status_code == 302 and sql("SELECT bestaetigt,quelle FROM rechnungen")[0][:] == (None, "geaendert")
+    assert "weichen von der E-Rechnung ab" in a.get(f"/rechnung/{r}").text
+    # Nachgetragener Auftrag
+    a.post("/einkauf/nachtragen", bedarf="Traktor", anbieter="Büro Süd", wert="7.560", auftrag_am="2026-02-03", art="leistung", einmal="x1")
+    r = neu(a, sql("SELECT max(id) FROM einkaeufe")[0][0], beleg(nummer="T-1"))
+    assert tun(a, r, "bestaetigen", ware="1").status_code == 302 and sql("SELECT bestaetigt,eingereicht IS NOT NULL FROM rechnungen WHERE id=?", r)[0][:] == (None, 1)
+    assert "nachgetragen" in a.get(f"/rechnung/{r}").text
+
+
+def test_unveraendert_und_nur_name_ohne_zweite_person():
+    a = rein("a@example.org")
+    frei()
+    nr = bestellt(a)
+    sql("UPDATE gemeinden SET freigabe_ab=500000 WHERE id=1")
+    r = neu(a, nr, beleg())
+    assert tun(a, r, "angaben", anbieter="Büro Süd", nummer="RE-4471", datum="2026-12-01", faellig="", netto="7.560", steuer="1.436,40", zahlbetrag="8.996,40").status_code == 302
+    assert tun(a, r, "bestaetigen", ware="1").status_code == 302 and sql("SELECT bestaetigt IS NOT NULL,quelle FROM rechnungen")[0][:] == (1, "erechnung")
+
+
+def test_zahlbetrag_null_und_fremde_waehrung(monkeypatch):
+    a = rein("a@example.org")
+    frei()
+    nr = bestellt(a)
+    roh = CII.format(art=380, geld="EUR").replace("<ram:DuePayableAmount>8996.40", "<ram:DuePayableAmount>0.00")
+    r = int(hoch(a, nr, roh.encode(), "r.xml").location.rsplit("/", 1)[1])
+    assert "nichts mehr zu zahlen" in a.get(f"/rechnung/{r}").text and tun(a, r, "bestaetigen", ware="1").status_code == 302
+    assert tun(a, r, "bezahlt", bezahlt_am=HEUTE).status_code == 302
+    seite = type("S", (), {"attachments": {"factur-x.xml": [CII.format(art=380, geld="CHF").encode()]}})
+    monkeypatch.setattr("pypdf.PdfReader", lambda _: seite)
+    with pytest.raises(erechnung.Unlesbar, match="nicht in Euro"):
+        erechnung.rechnung(b"%PDF-")
+
+
+def test_erledigte_buchung_kommt_nicht_wieder():
+    a = rein("a@example.org")
+    eins, zwei = bereit(a, (756000, "RE-2026-11", "Büro Süd"), (756000, "RE-2026-12", "Büro Süd"))
+    datei = camt(("BUERO SUED GMBH", 899640, "RE-2026-11"))
+    spaeter = datei.replace(b"<Id>", b"<Id>9", 1)
+    assert auszug(a, datei).status_code == 302
+    b = sql("SELECT id,zweck,rechnung_id FROM buchungen WHERE rechnung_id IS NOT NULL")
+    assert len(b) == 1 and b[0][2] == eins and "RE-2026-11" in b[0][1] and "Zweck: Rechnung RE-2026-11" in a.get("/kasse").text
+    assert a.post(f"/kasse/buchung/{b[0][0]}", was="zuordnen", rechnung=eins).status_code == 302
+    assert auszug(a, datei).status_code == 302 and auszug(a, spaeter).status_code == 302
+    assert not sql("SELECT 1 FROM buchungen WHERE rechnung_id IS NOT NULL OR name LIKE 'BUERO%'") and not sql("SELECT bezahlt_am FROM rechnungen WHERE id=?", zwei)[0][0]
+    assert tun(a, eins, "unbezahlt").status_code == 302 and auszug(a, datei).status_code == 302 and sql("SELECT 1 FROM buchungen WHERE rechnung_id=?", eins)
+
+
+def test_startseite_und_aenderungen_verdecken_nichts():
+    a = rein("a@example.org")
+    frei()
+    nr = bestellt(a)
+    for i in range(13):
+        neu(a, nr, beleg(1000, f"N-{i:03d}", faellig="2099-01-20"))
+    a.post("/vertrag/neu", titel="Kopierer", partner="Technik", laeuft_bis=(date.today() + timedelta(days=20)).isoformat(), frist="0", verlaengert="12", kosten="", einmal="k")
+    text = a.get("/").text
+    assert text.index("Kopierer") < text.index("N-000") and "2 weitere anzeigen" in text and "N-012" in text
+    sql("INSERT INTO protokoll (gemeinde_id,nutzer_id,zeit,was) VALUES (1,1,'2026-01-01T08:00:00','Freigaberegel geändert')")
+    for i in range(60):
+        sql("INSERT INTO protokoll (gemeinde_id,nutzer_id,zeit,was) VALUES (1,1,'2026-01-02T08:00:00',?)", "Kontoauszug vom 01.01.2026 gelesen" if i % 2 else "Vertrag geändert: X")
+    assert "Freigaberegel geändert" in a.get("/einstellungen").text
+
+
+def test_langer_absatz_als_pdf():
+    a = rein("a@example.org")
+    nr, _ = einkauf(a)
+    assert a.post(f"/einkauf/{nr}/anfrage", was="pdf", leistung="W" * 2000, anforderungen="M" * 2000, liefern_bis="", angebot_bis="").status_code == 302
+    assert a.get(f"/einkauf/{nr}/anfrage.pdf").data.startswith(b"%PDF-")
 
 
 # --- Übungsumgebung, Herausgabe, Löschen, Freischaltung ------------------------------------------

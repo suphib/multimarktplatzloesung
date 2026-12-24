@@ -35,7 +35,8 @@ def nach_dem_vermerk(con, z, e, ordner, namen):
         z.writestr(datei, r["datei"])
         ergebnis["rechnungen"].append({"nummer": r["id"], "rechnungsnummer": r["nummer"], "rechnung_von": r["anbieter"], "datum": r["datum"], "faellig": r["faellig"], "netto_euro": euro(r["netto"]), "umsatzsteuer_euro": euro(r["steuer"]),
                                        "zu_zahlen_euro": euro(r["zahlbetrag"]), "mehr_als_bestellt_euro": euro(r["mehr"]), "begruendung": r["begruendung"], "hinweis": r["hinweis"], "hinzugefuegt_am": r["erstellt"], "hinzugefuegt_von": namen.get(r["von"]),
-                                       "ersetzt_durch": r["ersetzt_durch"], "eingereicht_am": r["eingereicht"], "eingereicht_von": namen.get(r["eingereicht_von"]), "bestaetigt_am": r["bestaetigt"], "bestaetigt_von": namen.get(r["bestaetigt_von"]),
+                                       "ersetzt_durch": r["ersetzt_durch"], "angehalten": bool(r["angehalten"]), "angaben_geprueft": bool(r["geprueft"]),
+                                       "herkunft_der_angaben": {"erechnung": "E-Rechnung", "geaendert": "E-Rechnung, Beträge von Hand geändert", "ki": "KI-Vorschlag"}.get(r["quelle"], "von Hand"), "eingereicht_am": r["eingereicht"], "eingereicht_von": namen.get(r["eingereicht_von"]), "bestaetigt_am": r["bestaetigt"], "bestaetigt_von": namen.get(r["bestaetigt_von"]),
                                        "freigegeben_von": namen.get(r["freigegeben_von"]), "uebergabe": r["uebergabe_id"], "bezahlt_am": r["bezahlt_am"], "bezahlt_euro": euro(r["bezahlt"]), "dateiname": r["dateiname"], "datei": datei})
     return ergebnis
 
@@ -70,15 +71,17 @@ def ausgeben(nr, ziel):
                 if datei:
                     z.writestr(datei, v["datei"])
                 vertraege.append({"gegenstand": v["titel"], "partner": v["partner"], "laeuft_bis": v["laeuft_bis"], "kuendigungsfrist_monate": v["frist"], "verlaengerung_monate": v["verlaengert"], "kosten_im_jahr_netto_euro": euro(v["kosten"]),
-                                  "gekuendigt_am": v["gekuendigt"], "gekuendigt_zum": v["gekuendigt_zum"], "eingetragen_von": namen.get(v["von"]), "eingetragen_am": v["erstellt"], "dateiname": v["dateiname"], "datei": datei})
+                                  "gekuendigt_am": v["gekuendigt"], "gekuendigt_zum": v["gekuendigt_zum"], "laeuft_weiter_entschieden_fuer_termin": v["geprueft_bis"] or None, "eingetragen_von": namen.get(v["von"]), "eingetragen_am": v["erstellt"], "dateiname": v["dateiname"], "datei": datei})
             uebergaben = [{"nummer": u["id"], "am": u["erstellt"], "von": namen.get(u["von"])} for u in con.execute("SELECT * FROM uebergaben WHERE gemeinde_id=? ORDER BY id", (nr,))]
-            buchungen = [{"tag": b["tag"], "name": b["name"], "betrag_euro": euro(b["betrag"])} for b in con.execute("SELECT * FROM buchungen WHERE gemeinde_id=? ORDER BY id", (nr,))]
+            buchungen = [{"tag": b["tag"], "name": b["name"], "verwendungszweck": b["zweck"], "betrag_euro": euro(b["betrag"])} for b in con.execute("SELECT * FROM buchungen WHERE gemeinde_id=? ORDER BY id", (nr,))]
+            auszuege = [{"stand": x["tag"], "buchungen": x["gelesen"], "passend": x["passt"], "unklar": x["unklar"], "gelesen_am": x["erstellt"], "gelesen_von": namen.get(x["von"])}
+                        for x in con.execute("SELECT * FROM auszuege WHERE gemeinde_id=? ORDER BY id", (nr,))]
             protokoll = [{"zeit": p["zeit"], "person": namen.get(p["nutzer_id"]), "weg": p["weg"], "was": p["was"], "einkauf": p["einkauf_id"]}
                          for p in con.execute("SELECT * FROM protokoll WHERE gemeinde_id=? ORDER BY id", (nr,))]
             z.writestr("daten.json", json.dumps({
                 "gemeinde": m["name"], "angelegt_am": m["erstellt"], "test_bis": m["test_bis"], "ausgegeben_am": date.today().isoformat(),
                 "personen": [{"name": p["name"], "email": p["email"], "zugang_aktiv": bool(p["aktiv"]), "aufgabe": h.ROLLEN.get(p["rolle"])} for p in personen], "einkaeufe": einkaeufe,
-                "vertraege": vertraege, "uebergaben_an_die_kasse": uebergaben, "noch_nicht_zugeordnete_zahlungen": buchungen, "anschrift": m["anschrift"], "rechnungen_an": m["rechnung_an"],
+                "vertraege": vertraege, "uebergaben_an_die_kasse": uebergaben, "gelesene_kontoauszuege": auszuege, "noch_nicht_zugeordnete_zahlungen": buchungen, "anschrift": m["anschrift"], "rechnungen_an": m["rechnung_an"],
                 "freigabe_ab_netto_euro": euro(m["freigabe_ab"]), "mindest_angebote": m["mindest_angebote"], "eigene_ki_erlaubt": bool(m["ki_extern"]), "assistent_eingeschaltet": bool(m["assistent"]), "protokoll": protokoll}, ensure_ascii=False, indent=2))
 
 

@@ -20,10 +20,20 @@ def zeile(text, laenge=90):
     return erste if len(erste) <= laenge else erste[:laenge].rsplit(" ", 1)[0] + " …"
 
 
+def teilen(absatz, laenge=1000):
+    """Auch ein einzelner sehr langer Absatz muss auf eine Seite passen."""
+    while len(absatz) > laenge:
+        stelle = absatz.rfind(" ", 1, laenge)
+        stelle = stelle if stelle > 0 else laenge
+        yield absatz[:stelle]
+        absatz = absatz[stelle:].lstrip()
+    yield absatz
+
+
 def stuecke(text):
     """Eine Tabellenzeile passt nur ganz auf eine Seite, lange Texte werden deshalb geteilt."""
     teile = [""]
-    for absatz in text.split("\n"):
+    for absatz in (stueck for zeile_ in text.split("\n") for stueck in teilen(zeile_)):
         if teile[-1] and (len(teile[-1]) + len(absatz) > 1200 or teile[-1].count("\n") >= 14):
             teile.append("")
         teile[-1] += ("\n" if teile[-1] else "") + absatz
@@ -110,7 +120,7 @@ def pruefblatt(gemeinde, nr, bedarf, bestellt, r, bestaetigt_von, freigegeben_vo
     pdf.absatz("Prüfung der Rechnung", "B", 20, 6)
     pdf.angaben([z for z in (("Bestellt", zeile(bedarf, 200)), ("Bestellwert", f"{genau(bestellt)} ohne Umsatzsteuer"), ("Rechnung von", r["anbieter"]), ("Rechnungsnummer", r["nummer"]),
                              ("Rechnungsdatum", datum(r["datum"])), ("Ohne Umsatzsteuer", genau(r["netto"])), ("Umsatzsteuer", genau(r["steuer"])), ("Zu zahlen", genau(r["zahlbetrag"])),
-                             ("Fällig am", datum(r["faellig"])), ("Mehr als bestellt", f"{genau(r['mehr'])} ohne Umsatzsteuer" if r["mehr"] else "nein")) if z[1]], (34, 66))
+                             ("Fällig am", datum(r["faellig"])), ("Mehr als bestellt", genau(r["mehr"]) if r["mehr"] else "nein"), ("Beträge", "gegenüber der E-Rechnung von Hand geändert" if r["quelle"] == "geaendert" else "")) if z[1]], (34, 66))
     if r["begruendung"]:
         pdf.absatz("Begründung für den Mehrpreis", "B", 14, 7)
         pdf.absatz(r["begruendung"], davor=2)

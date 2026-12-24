@@ -16,6 +16,7 @@ from decimal import Decimal, InvalidOperation
 from xml.parsers import expat
 
 GUTSCHRIFT = "Das ist eine Gutschrift. Bitte geben Sie sie direkt an Ihre Kasse."
+WAEHRUNG = "Die Rechnung ist nicht in Euro ausgestellt. Das kann der Vergabehelfer nicht prüfen."
 KEIN_AUSZUG = "Die Datei ist kein Kontoauszug im Format CAMT.053. Ihre Bank bietet ihn meist unter „Umsätze“ oder „Elektronische Auszüge“ an."
 
 
@@ -125,7 +126,7 @@ def rechnung(roh):
                     try:
                         werte = aus_xml(baum(datei))
                     except Unlesbar as grund:
-                        if str(grund) == GUTSCHRIFT:
+                        if str(grund) in (GUTSCHRIFT, WAEHRUNG):
                             raise
                         continue
                     if werte:
@@ -142,7 +143,7 @@ def aus_xml(w):
     if not werte:
         return {}
     if werte.pop("waehrung") != "EUR":
-        raise Unlesbar("Die Rechnung ist nicht in Euro ausgestellt. Das kann der Vergabehelfer nicht prüfen.")
+        raise Unlesbar(WAEHRUNG)
     if any(werte[k] is not None and werte[k] < 0 for k in ("netto", "steuer", "zahlbetrag")):
         raise Unlesbar(GUTSCHRIFT)
     return {**werte, "anbieter": werte["anbieter"][:150], "nummer": werte["nummer"][:60]}
@@ -164,8 +165,8 @@ def auszug(roh):
         if "camt.053" not in w.tag or not konten:
             raise Unlesbar(KEIN_AUSZUG)
         for konto in konten:
-            konto_nr = wort(konto, "Acct", "Id")
-            for i, b in enumerate(alle(konto, "Ntry")):
+            konto_nr, gezaehlt = wort(konto, "Acct", "Id"), {}
+            for b in alle(konto, "Ntry"):
                 gelesen += 1
                 gebucht = tag(wort(b, "BookgDt")) or tag(wort(b, "ValDt"))
                 stand = max(stand, gebucht)
@@ -175,13 +176,16 @@ def auszug(roh):
                 einzeln = [(t, eins(t, "Amt") if eins(t, "Amt") is not None else eins(t, "AmtDtls", "TxAmt", "Amt")) for t in teile]
                 if len(teile) < 2 or any(x is None for _, x in einzeln):
                     einzeln = [(teile[0] if teile else b, eins(b, "Amt"))]
-                for j, (t, x) in enumerate(einzeln):
+                for t, x in einzeln:
                     betrag = cent((x.text or "").strip()) if x is not None and x.get("Ccy") == "EUR" else None
                     if not betrag or betrag < 0:
                         continue
                     name = wort(t, "RltdPties", "Cdtr", "Nm") or wort(t, "RltdPties", "Cdtr", "Pty", "Nm")
                     zweck = " ".join([*(" ".join("".join(k.itertext()).split()) for k in alle(t, "RmtInf", "Ustrd")), wort(t, "RmtInf", "Strd", "CdtrRefInf", "Ref"), wort(t, "Refs", "EndToEndId"), wort(b, "AddtlNtryInf")])
-                    kennung = "|".join([konto_nr, wort(konto, "Id"), str(i), str(j), gebucht, str(betrag), wort(b, "AcctSvcrRef")])
+                    # Ohne Nummer des Auszugs: Dieselbe Buchung ist auch in einem überlappenden Auszug dieselbe.
+                    kennung = "|".join([konto_nr, gebucht, str(betrag), wort(b, "AcctSvcrRef"), name, zweck])
+                    gezaehlt[kennung] = gezaehlt.get(kennung, 0) + 1
+                    kennung += f"|{gezaehlt[kennung]}"
                     ausgaenge.append({"tag": gebucht, "betrag": betrag, "name": name[:140], "zweck": zweck[:600], "kennung": hashlib.sha256(kennung.encode()).hexdigest()})
     if not stand:
         raise Unlesbar("Der Kontoauszug enthält keine Buchungen.")

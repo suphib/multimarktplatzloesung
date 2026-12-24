@@ -28,21 +28,25 @@ def termine(v, heute=None):
         # Der Vertrag endet von selbst: Bis dahin muss feststehen, wie es weitergeht.
         ende = v["gekuendigt_zum"] or v["laeuft_bis"]
         return {"ende": ende, "bis": ende, "danach": "", "erinnern": verschieben(date.fromisoformat(ende), -VORLAUF).isoformat(), "vorbei": ende < heute.isoformat()}
-    ende = erstes
-    while ende < heute and runde < 2000:
-        runde += 1
+    ende, bis, vorher, ende_vorher = erstes, verschieben(erstes, -v["frist"]), None, None
+    # Ist die Frist für eine Laufzeit vorbei, zählt die nächste, deren letzter Tag noch kommt.
+    while bis < heute and runde < 2000:
+        runde, vorher, ende_vorher = runde + 1, bis, ende
         ende = verschieben(erstes, runde * v["verlaengert"])
-    bis = verschieben(ende, -v["frist"])
-    if bis < heute:
-        # Die Frist für diese Laufzeit ist vorbei: Es zählt schon die nächste.
-        ende = verschieben(erstes, (runde + 1) * v["verlaengert"])
         bis = verschieben(ende, -v["frist"])
-    return {"ende": ende.isoformat(), "bis": bis.isoformat(), "danach": verschieben(ende, v["verlaengert"]).isoformat(), "erinnern": verschieben(bis, -VORLAUF).isoformat(), "vorbei": False}
+    return {"ende": ende.isoformat(), "bis": bis.isoformat(), "danach": verschieben(ende, v["verlaengert"]).isoformat(), "erinnern": verschieben(bis, -VORLAUF).isoformat(), "vorbei": False,
+            "vorher": vorher.isoformat() if vorher else "", "ende_vorher": ende_vorher.isoformat() if ende_vorher else ""}
+
+
+def verpasst(v, t):
+    """Letzter Kündigungstag, der verstrichen ist, ohne dass jemand entschieden hat. Bei kurzen Verlängerungen kommt der nächste ohnehin bald."""
+    tag = t.get("vorher", "")
+    return tag if tag and v["verlaengert"] > VORLAUF and v["erstellt"][:10] <= tag and v["geprueft_bis"] < tag else ""
 
 
 def faellig(v, t):
     """Steht auf der Startseite, bis jemand entscheidet: gekündigt oder läuft weiter."""
-    return not v["gekuendigt"] and not t["vorbei"] and t["erinnern"] <= date.today().isoformat() and v["geprueft_bis"] != t["bis"]
+    return bool(verpasst(v, t)) or (not v["gekuendigt"] and not t["vorbei"] and t["erinnern"] <= date.today().isoformat() and v["geprueft_bis"] != t["bis"])
 
 
 def alle(con):
@@ -58,7 +62,7 @@ def lesen(con, nr):
 @erweitert
 def vertraege():
     with h.db() as con:
-        return render_template("vertraege.html", liste=[(v, t, faellig(v, t)) for v, t in alle(con)])
+        return render_template("vertraege.html", liste=[(v, t, faellig(v, t), verpasst(v, t)) for v, t in alle(con)])
 
 
 def monate(name):
@@ -88,6 +92,9 @@ def vertrag(v_nr=None):
             zum = h.tag_feld("zum")
             if was == "gekuendigt" and not (zum and "2000-01-01" <= zum <= "2100-12-31"):
                 return seite(v, dict(v), namen, "Bitte geben Sie an, wann der Vertrag endet.", 400)
+            t = termine(v)
+            if was == "weiter" and h.text("termin", 10) != (verpasst(v, t) or t["bis"]):
+                return seite(v, dict(v), namen, "Der Termin hat sich inzwischen geändert. Hier steht der neue Stand.", 409)
             return entscheiden(con, v, was, zum)
         w = {"titel": h.text("titel", 200), "partner": h.text("partner", 150), "laeuft_bis": h.tag_feld("laeuft_bis"), "frist": monate("frist"), "verlaengert": monate("verlaengert"), "kosten": cent(request.form.get("kosten"))}
         roh = {**w, "laeuft_bis": w["laeuft_bis"] or "", "frist": h.text("frist", 5), "verlaengert": h.text("verlaengert", 5), "roh": h.text("kosten", 30), "einmal": h.text("einmal", 32)}
@@ -127,14 +134,14 @@ def entscheiden(con, v, was, zum):
         con.execute("UPDATE vertraege SET fassung=fassung+1,gekuendigt=NULL,gekuendigt_zum=NULL WHERE id=?", (v["id"],))
         h.protokoll(con, f"Kündigungsvermerk zurückgenommen: {v['titel']}")
     elif was == "weiter":
-        con.execute("UPDATE vertraege SET fassung=fassung+1,geprueft_bis=? WHERE id=?", (t["bis"], v["id"]))
+        con.execute("UPDATE vertraege SET fassung=fassung+1,geprueft_bis=? WHERE id=?", (verpasst(v, t) or t["bis"], v["id"]))
         h.protokoll(con, f"Vertrag geprüft, läuft weiter: {v['titel']}")
     return redirect(url_for("vertrag", v_nr=v["id"]))
 
 
 def seite(v, werte, namen, fehler="", stand=200):
     t = termine(v) if v else None
-    return render_template("vertrag.html", v=v, werte=werte, t=t, faellig=v and faellig(v, t), namen=namen, gespeichert=request.args.get("gespeichert") == "1" and not fehler, fehler=fehler), stand
+    return render_template("vertrag.html", v=v, werte=werte, t=t, faellig=v and faellig(v, t), verpasst=v and verpasst(v, t), namen=namen, gespeichert=request.args.get("gespeichert") == "1" and not fehler, fehler=fehler), stand
 
 
 @h.app.get("/vertrag/<int:v_nr>/datei")
@@ -148,8 +155,10 @@ def vertrag_datei(v_nr):
 def aufgaben(con):
     if g.erweitert:
         for v, t in alle(con):
-            if faellig(v, t):
-                yield {"titel": f"{v['titel']}, {v['partner']}", "stand": "Kündigen oder weiterlaufen lassen" if v["verlaengert"] else "Vertrag läuft aus", "bis": f"bis {h.datum(t['bis'])}", "ziel": url_for("vertrag", v_nr=v["id"])}
+            if verpasst(v, t):
+                yield {"titel": f"{v['titel']}, {v['partner']}", "stand": "Kündigungstermin verstrichen", "bis": f"am {h.datum(verpasst(v, t))}", "tag": "", "ziel": url_for("vertrag", v_nr=v["id"])}
+            elif faellig(v, t):
+                yield {"titel": f"{v['titel']}, {v['partner']}", "stand": "Kündigen oder weiterlaufen lassen" if v["verlaengert"] else "Vertrag läuft aus", "bis": f"bis {h.datum(t['bis'])}", "tag": t["bis"], "ziel": url_for("vertrag", v_nr=v["id"])}
 
 
 h.AUFGABEN.append(aufgaben)

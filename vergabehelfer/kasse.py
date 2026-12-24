@@ -14,7 +14,7 @@ import erechnung
 import helfer as h
 import rechnungen
 from auswertung import zelle
-from rechnungen import erweitert, gleicher_name, liste, schlicht
+from rechnungen import erweitert, gleiche_nummer, gleicher_name, liste, schlicht
 
 GROESSE, ANZAHL = 40 * 1024 * 1024, 100
 
@@ -93,18 +93,32 @@ def uebergabe_zip(u_nr):
 
 # --- Kontoauszug -----------------------------------------------------------------
 
-def zuordnen(b, offen):
-    """Sicher ist ein Treffer nur, wenn der Betrag genau stimmt und Rechnungsnummer oder Name dazu passen. Liefert Nummer, None für unklar oder False für „gehört nicht dazu“."""
-    zweck = schlicht(b["zweck"]).replace(" ", "")
+def muster(nummer):
+    """„RE-77/1“ steht im Verwendungszweck auch als „RE 77 1“ oder „RE771“, aber nicht in „RE 77 12“."""
+    teile = re.findall(r"[a-z]+|\d+", schlicht(nummer))
+    return re.compile(r"(?<!\d)" * bool(teile and teile[0].isdigit()) + " ?".join(teile) + r"(?!\d)" * bool(teile and teile[-1].isdigit())) if len("".join(teile)) >= 3 else None
+
+
+def zuordnen(b, offen, andere=()):
+    """Sicher ist ein Treffer nur, wenn der Betrag genau stimmt und Rechnungsnummer oder Name dazu passen. Liefert Nummer, None für unklar oder False für „gehört nicht dazu“. andere sind Nummern schon bezahlter Rechnungen."""
+    text = schlicht(b["zweck"])
+    zweck = text.replace(" ", "")
 
     def nummer(r, mindestens):
         n = schlicht(r["nummer"]).replace(" ", "")
         return len(n) >= mindestens and n in zweck
 
+    def genannt(wert):
+        m = muster(wert)
+        return bool(m and m.search(text))
+
     genau = [r for r in offen if r["zahlbetrag"] == b["betrag"]]
-    for treffer in ([r for r in genau if nummer(r, 3)], [r for r in genau if gleicher_name(r["anbieter"], b["name"])]):
+    for treffer in ([r for r in genau if genannt(r["nummer"])], [r for r in genau if gleicher_name(r["anbieter"], b["name"])]):
         if len(treffer) == 1:
-            return treffer[0]["id"]
+            r = treffer[0]
+            # Vor dem Rechnungsdatum gezahlt oder eine andere Rechnung genannt: Dann entscheidet die Person.
+            fremd = any(genannt(n) for n in (*andere, *(x["nummer"] for x in offen if x["id"] != r["id"])) if len(schlicht(n)) >= 5 and not gleiche_nummer(n, r["nummer"]))
+            return None if fremd or b["tag"] < r["datum"] else r["id"]
         if treffer:
             return None
     # Gleicher Betrag, bekannte Rechnungsnummer oder bis zu fünf Prozent weniger bei gleichem Namen, etwa durch Skonto.
@@ -127,20 +141,26 @@ def auszug_lesen():
     with h.db() as con:
         if fehler:
             return seite(con, fehler, 400)
-        con.execute("BEGIN IMMEDIATE")
         gemeinde, offen, jetzt = g.nutzer["gemeinde_id"], unbezahlt(con), datetime.now()
+        andere = [r["nummer"] for r in liste(con, "r.bezahlt_am IS NOT NULL")]
+        erledigt = {z["kennung"] for z in con.execute("SELECT kennung FROM erledigt WHERE gemeinde_id=?", (gemeinde,))}
+    # Vergleichen ohne Schreibsperre, damit ein großer Auszug niemanden aufhält.
+    ausgaenge = {b["kennung"]: b for b in a["ausgaenge"] if b["kennung"] not in erledigt}.values()
+    treffer = [(b, x) for b in ausgaenge for x in [zuordnen(b, offen, andere)] if x is not False][:500]
+    with h.db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        noch_offen = {r["id"] for r in unbezahlt(con)}
         # Was zwei Monate lang niemand zugeordnet hat, wird gelöscht.
         con.execute("DELETE FROM auszuege WHERE gemeinde_id=? AND erstellt<?", (gemeinde, (jetzt - timedelta(days=60)).isoformat()))
-        treffer = [(b, x) for b in a["ausgaenge"] for x in [zuordnen(b, offen)] if x is not False][:500]
         # Zwei Zahlungen für dieselbe Rechnung: Dann entscheidet die Person.
         nummern = [x for _, x in treffer if x]
-        treffer = [(b, x if x and nummern.count(x) == 1 else None) for b, x in treffer]
+        treffer = [(b, x if x in noch_offen and nummern.count(x) == 1 else None) for b, x in treffer]
         passt = sum(1 for _, x in treffer if x)
         nr = con.execute("INSERT INTO auszuege (gemeinde_id,tag,gelesen,passt,unklar,von,erstellt) VALUES (?,?,?,?,?,?,?)", (gemeinde, a["tag"], a["gelesen"], passt, len(treffer) - passt, g.nutzer["id"], jetzt.isoformat(timespec="seconds"))).lastrowid
         for b, x in treffer:
             # Derselbe Auszug noch einmal: Die Buchung wird ersetzt, nicht verdoppelt.
             con.execute("DELETE FROM buchungen WHERE gemeinde_id=? AND kennung=?", (gemeinde, b["kennung"]))
-            con.execute("INSERT INTO buchungen (gemeinde_id,auszug_id,kennung,tag,name,betrag,rechnung_id) VALUES (?,?,?,?,?,?,?)", (gemeinde, nr, b["kennung"], b["tag"], h.sauber(b["name"], 140) or "Ohne Namen", b["betrag"], x))
+            con.execute("INSERT INTO buchungen (gemeinde_id,auszug_id,kennung,tag,name,zweck,betrag,rechnung_id) VALUES (?,?,?,?,?,?,?,?)", (gemeinde, nr, b["kennung"], b["tag"], h.sauber(b["name"], 140) or "Ohne Namen", h.sauber(b["zweck"], 200), b["betrag"], x))
         h.protokoll(con, f"Kontoauszug vom {h.datum(a['tag'])} gelesen: {a['gelesen']} Buchungen, {passt} passend, {len(treffer) - passt} unklar")
     return redirect(url_for("kasse") + "#auszug")
 
@@ -150,6 +170,7 @@ def auszug_lesen():
 def buchung(b_nr):
     if not g.schreiben:
         abort(403)
+    r = None
     with h.db() as con:
         con.execute("BEGIN IMMEDIATE")
         b = con.execute("SELECT * FROM buchungen WHERE id=? AND gemeinde_id=?", (b_nr, g.nutzer["gemeinde_id"])).fetchone()
@@ -163,6 +184,8 @@ def buchung(b_nr):
             h.protokoll(con, f"Zahlung vom {h.datum(b['tag'])} der Rechnung {r['nummer']} zugeordnet", r["einkauf_id"])
         elif request.form.get("was") != "verwerfen":
             abort(400)
+        # Nur die Prüfsumme bleibt, damit dieselbe Buchung nicht aus dem nächsten Auszug wiederkommt.
+        con.execute("INSERT OR REPLACE INTO erledigt (gemeinde_id,kennung,rechnung_id) VALUES (?,?,?)", (b["gemeinde_id"], b["kennung"], r and r["id"]))
         con.execute("DELETE FROM buchungen WHERE id=?", (b_nr,))
     return redirect(url_for("kasse") + "#auszug")
 
@@ -171,9 +194,9 @@ def aufgaben(con):
     if g.erweitert:
         zahl, unklar = len(bereit(con)[0]), con.execute("SELECT count(*) FROM buchungen WHERE gemeinde_id=?", (g.nutzer["gemeinde_id"],)).fetchone()[0]
         if zahl:
-            yield {"titel": f"{zahl} bestätigte {'Rechnung' if zahl == 1 else 'Rechnungen'} an die Kasse übergeben", "stand": "Übergeben", "bis": "", "ziel": url_for("kasse")}
+            yield {"titel": f"{zahl} bestätigte {'Rechnung' if zahl == 1 else 'Rechnungen'} an die Kasse übergeben", "stand": "Übergeben", "bis": "", "tag": "", "ziel": url_for("kasse")}
         if unklar:
-            yield {"titel": f"{unklar} {'Zahlung' if unklar == 1 else 'Zahlungen'} aus dem Kontoauszug zuordnen", "stand": "Zuordnen", "bis": "", "ziel": url_for("kasse") + "#auszug"}
+            yield {"titel": f"{unklar} {'Zahlung' if unklar == 1 else 'Zahlungen'} aus dem Kontoauszug zuordnen", "stand": "Zuordnen", "bis": "", "tag": "", "ziel": url_for("kasse") + "#auszug"}
 
 
 h.AUFGABEN.append(aufgaben)

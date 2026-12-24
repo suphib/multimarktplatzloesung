@@ -74,10 +74,12 @@ CREATE TABLE IF NOT EXISTS rechnungen (id INTEGER PRIMARY KEY AUTOINCREMENT, gem
 CREATE TABLE IF NOT EXISTS auszuege (id INTEGER PRIMARY KEY AUTOINCREMENT, gemeinde_id INTEGER NOT NULL REFERENCES gemeinden(id) ON DELETE CASCADE, tag TEXT NOT NULL, gelesen INTEGER NOT NULL,
   passt INTEGER NOT NULL, unklar INTEGER NOT NULL, von INTEGER NOT NULL, erstellt TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS buchungen (id INTEGER PRIMARY KEY AUTOINCREMENT, gemeinde_id INTEGER NOT NULL REFERENCES gemeinden(id) ON DELETE CASCADE, auszug_id INTEGER NOT NULL REFERENCES auszuege(id) ON DELETE CASCADE,
-  kennung TEXT NOT NULL, tag TEXT NOT NULL, name TEXT NOT NULL, betrag INTEGER NOT NULL, rechnung_id INTEGER REFERENCES rechnungen(id) ON DELETE SET NULL, UNIQUE (gemeinde_id, kennung));
+  kennung TEXT NOT NULL, tag TEXT NOT NULL, name TEXT NOT NULL, zweck TEXT NOT NULL DEFAULT '', betrag INTEGER NOT NULL, rechnung_id INTEGER REFERENCES rechnungen(id) ON DELETE SET NULL, UNIQUE (gemeinde_id, kennung));
 CREATE TABLE IF NOT EXISTS vertraege (id INTEGER PRIMARY KEY AUTOINCREMENT, gemeinde_id INTEGER NOT NULL REFERENCES gemeinden(id) ON DELETE CASCADE, titel TEXT NOT NULL, partner TEXT NOT NULL,
   laeuft_bis TEXT NOT NULL, frist INTEGER NOT NULL DEFAULT 0, verlaengert INTEGER NOT NULL DEFAULT 0, kosten INTEGER, dateiname TEXT, datei BLOB, von INTEGER NOT NULL, erstellt TEXT NOT NULL,
   fassung INTEGER NOT NULL DEFAULT 0, gekuendigt TEXT, gekuendigt_zum TEXT, geprueft_bis TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS erledigt (gemeinde_id INTEGER NOT NULL REFERENCES gemeinden(id) ON DELETE CASCADE, kennung TEXT NOT NULL, rechnung_id INTEGER REFERENCES rechnungen(id) ON DELETE CASCADE,
+  PRIMARY KEY (gemeinde_id, kennung));
 CREATE INDEX IF NOT EXISTS rechnungen_einkauf ON rechnungen(gemeinde_id, einkauf_id);
 CREATE INDEX IF NOT EXISTS protokoll_einkauf ON protokoll(gemeinde_id, einkauf_id);
 CREATE INDEX IF NOT EXISTS zugriffe_zeit ON zugriffe(art, zeit);
@@ -322,7 +324,11 @@ def seite_von(e):
 
 def aenderungen(con):
     """Regeln, Personen und Löschungen: Das soll auch sehen, wer nur prüft."""
-    return con.execute("SELECT p.*, n.name FROM protokoll p JOIN nutzer n ON n.id=p.nutzer_id WHERE p.gemeinde_id=? AND (p.einkauf_id IS NULL OR p.was LIKE '%gelöscht') ORDER BY p.id DESC LIMIT 50", (g.nutzer["gemeinde_id"],)).fetchall()
+    vertrag = "(p.was LIKE 'Vertrag %' OR p.was LIKE 'Kündigungsvermerk %')"
+    # Verträge zählen für sich, gelesene Kontoauszüge gar nicht: Sonst verdrängen sie eine geänderte Regel aus der Liste.
+    teile = [con.execute(f"SELECT p.*, n.name FROM protokoll p JOIN nutzer n ON n.id=p.nutzer_id WHERE p.gemeinde_id=? AND {wo} ORDER BY p.id DESC LIMIT 50", (g.nutzer["gemeinde_id"],)).fetchall()
+             for wo in (f"(p.einkauf_id IS NULL OR p.was LIKE '%gelöscht') AND NOT {vertrag} AND p.was NOT LIKE 'Kontoauszug vom %'", f"p.einkauf_id IS NULL AND {vertrag}")]
+    return sorted(teile[0] + teile[1], key=lambda p: -p["id"])
 
 
 def stand_von(e):
@@ -438,7 +444,8 @@ def uebersicht():
         liste = einkaeufe_liste(con)
         ki_weg = ki.weg(con) if g.schreiben and g.echt["assistent"] else ""
         rest = ki_rest(con) if ki_weg else None
-        aufgaben = [a for quelle in AUFGABEN for a in quelle(con)] if g.schreiben else []
+        # Nach Termin, nicht nach Art: Sonst verdecken viele Rechnungen eine Kündigungsfrist.
+        aufgaben = sorted((a for quelle in AUFGABEN for a in quelle(con)), key=lambda a: a["tag"]) if g.schreiben else []
         staende = {nr: s for quelle in STAENDE for nr, s in quelle(con).items()}
     wartet = [e for e in liste if e["eingereicht"] and not e["fertig"] and darf_freigeben(e)]
     return render_template("uebersicht.html", liste=liste, wartet=wartet, rest=rest, ki_weg=ki_weg, aufgaben=aufgaben, staende=staende)
@@ -602,7 +609,7 @@ def nachtrag_loeschen(nr):
         if not (e["nachgetragen"] and g.schreiben and (g.leiten or e["von"] == g.nutzer["id"])):
             abort(403)
         if con.execute("SELECT 1 FROM rechnungen WHERE einkauf_id=?", (nr,)).fetchone():
-            return redirect(url_for("rechnungen_seite", nr=nr))
+            return redirect(url_for("rechnungen_seite" if g.erweitert else "schritt_vermerk", nr=nr))
         con.execute("DELETE FROM einkaeufe WHERE id=?", (nr,))
         protokoll(con, "Nachgetragenen Auftrag gelöscht", nr)
     return redirect(url_for("uebersicht"))

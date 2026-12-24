@@ -99,7 +99,7 @@ def rechnung_neu(nr):
         e = h.einkauf_lesen(con, nr)
         if not e["fertig"] or not bestellt(con, e):
             abort(400)
-    datei, werte, quelle, fehler = request.files.get("datei"), {}, "", ""
+    datei, werte, quelle, fehler, ohne_ki = request.files.get("datei"), {}, "", "", None
     inhalt = datei.read() if datei and datei.filename else b""
     ist_pdf = inhalt.startswith(b"%PDF-")
     if not inhalt or len(inhalt) > 10 * 1024 * 1024 or not (ist_pdf or inhalt.lstrip(b"\xef\xbb\xbf\xff\xfe \r\n\t").startswith(b"<")):
@@ -110,18 +110,19 @@ def rechnung_neu(nr):
             quelle = "erechnung" if werte else ""
         except erechnung.Unlesbar as grund:
             # Ein PDF ohne lesbare E-Rechnung bleibt ein Beleg, dessen Werte die Person einträgt.
-            if not ist_pdf or str(grund) == erechnung.GUTSCHRIFT:
+            if not ist_pdf or str(grund) in (erechnung.GUTSCHRIFT, erechnung.WAEHRUNG):
                 fehler = str(grund)
     if not fehler and not werte and request.form.get("auslesen") == "1" and h.ki_an():
-        fehler_ki = h.ki_nehmen()
-        if not fehler_ki:
+        ohne_ki = "kontingent" if h.ki_nehmen() else None
+        if not ohne_ki:
             try:
                 roh = auslesen.rechnung(inhalt, h.ki_an())
-                werte = {**roh, "netto": cent(roh.get("netto")), "steuer": cent_oder_null(roh.get("steuer")), "zahlbetrag": cent(roh.get("zahlbetrag")),
+                werte = {**roh, "netto": cent(roh.get("netto")), "steuer": cent_oder_null(roh.get("steuer")), "zahlbetrag": cent_oder_null(roh.get("zahlbetrag")),
                          "datum": erechnung.tag(roh.get("datum", "")), "faellig": erechnung.tag(roh.get("faellig", ""))} if any(roh.values()) else {}
                 quelle = "ki" if werte else ""
             except Exception as ausnahme:
                 h.app.logger.warning("Rechnung nicht ausgelesen: %s", type(ausnahme).__name__)
+            ohne_ki = None if quelle else "leer"
     with h.db() as con:
         con.execute("BEGIN IMMEDIATE")
         e = h.einkauf_lesen(con, nr)
@@ -134,7 +135,7 @@ def rechnung_neu(nr):
         if fehler:
             return seite(con, e, fehler, 400)
         werte = {**dict.fromkeys(("anbieter", "nummer", "datum", "faellig"), ""), **dict.fromkeys(("netto", "steuer", "zahlbetrag")), **werte}
-        vollstaendig = quelle == "erechnung" and bool(werte["nummer"] and werte["anbieter"] and werte["netto"] and werte["zahlbetrag"]) and werte["steuer"] is not None
+        vollstaendig = quelle == "erechnung" and bool(werte["nummer"] and werte["anbieter"] and werte["netto"]) and None not in (werte["steuer"], werte["zahlbetrag"])
         neu = con.execute("INSERT INTO rechnungen (gemeinde_id,einkauf_id,anbieter,nummer,datum,faellig,netto,steuer,zahlbetrag,quelle,geprueft,dateiname,datei,von,erstellt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                           (e["gemeinde_id"], nr, h.sauber(werte["anbieter"], 150), h.sauber(werte["nummer"], 60), werte["datum"], werte["faellig"], werte["netto"], werte["steuer"], werte["zahlbetrag"], quelle, vollstaendig,
                            h.dateiname(datei.filename, ".pdf" if ist_pdf else ".xml"), inhalt, g.nutzer["id"], datetime.now().isoformat(timespec="seconds"))).lastrowid
@@ -142,7 +143,7 @@ def rechnung_neu(nr):
         if alt:
             con.execute("UPDATE rechnungen SET ersetzt_durch=?,fassung=fassung+1 WHERE id=?", (neu, alt["id"]))
             h.protokoll(con, f"Rechnung {alt['nummer'] or 'ohne Nummer'} durch eine berichtigte ersetzt", nr)
-    return redirect(url_for("rechnung", r_nr=neu))
+    return redirect(url_for("rechnung", r_nr=neu, ohne_ki=ohne_ki))
 
 
 # --- Vergleichen und entscheiden -----------------------------------------------------
@@ -156,8 +157,12 @@ def vergleich(con, e, a, r):
     # Mehrpreis nur, soweit er aus dieser Rechnung kommt: Ein früherer ist schon begründet.
     mehr = r["mehr"] if r["bestaetigt"] or r["eingereicht"] else max(0, min(gesamt - a["preis"], netto))
     satz = r["steuer"] / netto if netto and r["steuer"] is not None else None
+    # Mehr als 19 Prozent Umsatzsteuer gibt es nicht. Was darüber liegt, ist Mehrpreis, sonst ließe er sich dort verstecken.
+    zuviel = max(0, (r["steuer"] or 0) - (netto * 19 + 50) // 100 - 5)
+    if not (r["bestaetigt"] or r["eingereicht"]):
+        mehr += zuviel
     return {"frueher": frueher, "gesamt": gesamt, "mehr": mehr, "weniger": max(0, a["preis"] - gesamt), "steuer": round(a["preis"] * satz) if satz is not None else None,
-            "ueber_grenze": gesamt > grenze(e["art"]) and mehr > 0, "satz": satz}
+            "wert": gesamt + zuviel, "ueber_grenze": gesamt + zuviel > grenze(e["art"]) and mehr > 0, "satz": satz}
 
 
 def auffaellig(r, a, v):
@@ -171,7 +176,11 @@ def auffaellig(r, a, v):
     if not r["steuer"]:
         punkte.append("Die Rechnung weist keine Umsatzsteuer aus. Bitte klären Sie den Grund.")
     elif not 0.0695 < v["satz"] < 0.1905:
-        punkte.append("Die Umsatzsteuer passt weder zu 7 noch zu 19 Prozent.")
+        punkte.append("Die Umsatzsteuer passt weder zu 7 noch zu 19 Prozent." + (" Was über 19 Prozent liegt, zählt als Mehrpreis." if v["satz"] > 0.19 else ""))
+    if not r["zahlbetrag"]:
+        punkte.append("Laut Rechnung ist nichts mehr zu zahlen. Vermerken Sie sie nach dem Bestätigen als bezahlt.")
+    if r["quelle"] == "geaendert":
+        punkte.append("Die Beträge wurden von Hand geändert und weichen von der E-Rechnung ab.")
     if r["faellig"] and r["faellig"] < date.today().isoformat() and not r["bezahlt_am"]:
         punkte.append(f"Die Rechnung war am {h.datum(r['faellig'])} fällig.")
     if v["ueber_grenze"]:
@@ -179,9 +188,13 @@ def auffaellig(r, a, v):
     return punkte
 
 
-def freigabe_noetig(v):
+def freigabe_noetig(v, e, r):
+    """Grund für die zweite Person oder leer. Ohne Regel der Gemeinde oder unter ihrer Grenze entscheidet eine Person allein."""
     ab = g.nutzer["freigabe_ab"]
-    return v["mehr"] > 0 and ab is not None and v["gesamt"] >= ab
+    if ab is None or v["wert"] < ab:
+        return ""
+    return (f"{briefe.genau(v['mehr'])} mehr als bestellt" if v["mehr"] else "Der Auftrag wurde nachgetragen und hatte noch keine Freigabe" if e["nachgetragen"]
+            else "Beträge weichen von der E-Rechnung ab" if r["quelle"] == "geaendert" else "")
 
 
 def doppelt(con, r):
@@ -190,7 +203,7 @@ def doppelt(con, r):
 
 def angaben_formular():
     return {"anbieter": h.text("anbieter", 150), "nummer": h.text("nummer", 60), "datum": h.tag_feld("datum"), "faellig": h.tag_feld("faellig"), "netto": cent(request.form.get("netto")),
-            "steuer": cent_oder_null(request.form.get("steuer")), "zahlbetrag": cent(request.form.get("zahlbetrag"))}
+            "steuer": cent_oder_null(request.form.get("steuer")), "zahlbetrag": cent_oder_null(request.form.get("zahlbetrag"))}
 
 
 @h.app.route("/rechnung/<int:r_nr>", methods=["GET", "POST"])
@@ -215,7 +228,8 @@ def rechnung(r_nr):
             ansicht = ansicht if ansicht == "begruenden" else ""
         v = vergleich(con, e, a, r) if r["geprueft"] else None
         eigen = g.nutzer["id"] in (r["von"], r["eingereicht_von"], e["von"])
-        inhalt = dict(r=r, e=e, a=a, v=v, ansicht=ansicht, form=form, punkte=auffaellig(r, a, v) if v and not r["ersetzt_durch"] else [], freigabe=v and freigabe_noetig(v), darf=g.freigeben and not eigen,
+        inhalt = dict(r=r, e=e, a=a, v=v, ansicht=ansicht, form=form, punkte=auffaellig(r, a, v) if v and not r["ersetzt_durch"] else [], freigabe=v and freigabe_noetig(v, e, r), ki_weg=ki.weg(con) if g.schreiben else "",
+                      ohne_ki=request.args.get("ohne_ki"), darf=g.freigeben and not eigen,
                       zurueckziehen=g.schreiben and g.nutzer["id"] == r["eingereicht_von"], namen={z["id"]: z["name"] for z in con.execute("SELECT id,name FROM nutzer WHERE gemeinde_id=?", (e["gemeinde_id"],))},
                       historie=h.verlauf(con, e["id"]), heute=date.today().isoformat(), schritt=0 if e["nachgetragen"] else 6, fehler=fehler)
     return render_template("rechnung.html", **inhalt), 400 if fehler else 200
@@ -240,12 +254,14 @@ def handeln(con, r, e, a):
     if was == "angaben" and offen(r):
         w = angaben_formular()
         roh = {**{k: x or "" for k, x in w.items()}, **{k: h.text(k, 30) for k in ("netto", "steuer", "zahlbetrag")}}
-        if not (w["anbieter"] and w["nummer"] and w["netto"] and w["zahlbetrag"]) or None in w.values():
-            return None, "Bitte füllen Sie alle Felder aus. Beträge zum Beispiel als 2.480,00, die Umsatzsteuer darf 0 sein.", "angaben", roh
+        if not (w["anbieter"] and w["nummer"] and w["netto"]) or None in w.values():
+            return None, "Bitte füllen Sie alle Felder aus. Beträge zum Beispiel als 2.480,00, Umsatzsteuer und „Zu zahlen“ dürfen 0 sein.", "angaben", roh
         if w["zahlbetrag"] > w["netto"] + w["steuer"] + 5:
             return None, "Zu zahlen ist mehr als Netto und Umsatzsteuer zusammen. Bitte prüfen Sie die Beträge.", "angaben", roh
         gleich = all(r[k] == x for k, x in w.items())
-        return setzen("Angaben zur Rechnung geprüft" if gleich or r["quelle"] != "erechnung" else "Aus der E-Rechnung gelesene Angaben geändert", **w, geprueft=1, angehalten=0, hinweis="", quelle=r["quelle"] if gleich else "hand")
+        aus_datei = r["quelle"] in ("erechnung", "geaendert")
+        quelle = r["quelle"] if gleich else "hand" if not aus_datei else "geaendert" if any(r[k] not in (None, w[k]) for k in ("netto", "steuer", "zahlbetrag")) else r["quelle"]
+        return setzen("Aus der E-Rechnung gelesene Angaben geändert" if aus_datei and not gleich else "Angaben zur Rechnung geprüft", **w, geprueft=1, angehalten=0, hinweis="", quelle=quelle)
     if was == "entfernen" and offen(r):
         con.execute("UPDATE rechnungen SET ersetzt_durch=NULL,fassung=fassung+1 WHERE ersetzt_durch=?", (r["id"],))
         con.execute("DELETE FROM rechnungen WHERE id=?", (r["id"],))
@@ -269,10 +285,11 @@ def handeln(con, r, e, a):
         if v["mehr"] and len(re.findall(r"\w", grund)) < 10:
             return None, "Bitte begründen Sie, warum der Mehrpreis in Ordnung ist.", ansicht, form
         werte = {"mehr": v["mehr"], "begruendung": grund if v["mehr"] else "", "hinweis": ""}
-        if freigabe_noetig(v):
+        zweite = freigabe_noetig(v, e, r)
+        if zweite:
             if not con.execute("SELECT 1 FROM nutzer WHERE gemeinde_id=? AND aktiv=1 AND rolle IN ('freigeben','leiten') AND id NOT IN (?,?,?)", (e["gemeinde_id"], r["von"], e["von"], g.nutzer["id"])).fetchone():
                 return None, "Diese Rechnung braucht eine Freigabe, aber keine andere Person darf freigeben. Das lässt sich unter „Einstellungen“ ändern.", ansicht, form
-            return setzen(f"Rechnung {r['nummer']} mit Mehrpreis von {briefe.genau(v['mehr'])} zur Freigabe eingereicht. Begründung: {grund}", **werte, eingereicht=jetzt, eingereicht_von=g.nutzer["id"])
+            return setzen(f"Rechnung {r['nummer']} zur Freigabe eingereicht: {zweite}." + (f" Begründung: {grund}" if v["mehr"] else ""), **werte, eingereicht=jetzt, eingereicht_von=g.nutzer["id"])
         return setzen(f"Rechnung {r['nummer']} bestätigt" + (f", Mehrpreis {briefe.genau(v['mehr'])}. Begründung: {grund}" if v["mehr"] else ""), **werte, bestaetigt=jetzt, bestaetigt_von=g.nutzer["id"])
     if r["eingereicht"] and not r["bestaetigt"]:
         if was == "zurueckziehen" and g.nutzer["id"] == r["eingereicht_von"]:
@@ -294,6 +311,8 @@ def handeln(con, r, e, a):
             return None, "Bitte geben Sie an, wann bezahlt wurde. Der Tag darf nicht in der Zukunft und nicht vor der Rechnung liegen.", "", None
         return setzen(f"Rechnung {r['nummer']} als bezahlt vermerkt", bezahlt_am=am, bezahlt=r["zahlbetrag"])
     if was == "unbezahlt" and r["bezahlt_am"]:
+        # Die Buchung dazu darf beim nächsten Kontoauszug wieder erscheinen.
+        con.execute("DELETE FROM erledigt WHERE rechnung_id=?", (r["id"],))
         return setzen(f"Vermerk „bezahlt“ zur Rechnung {r['nummer']} zurückgenommen", bezahlt_am=None, bezahlt=None)
     return hier, "", "", None
 
@@ -330,7 +349,9 @@ def aufgaben(con):
             besitzer = con.execute("SELECT von FROM einkaeufe WHERE id=?", (r["einkauf_id"],)).fetchone()["von"]
             if not g.freigeben or g.nutzer["id"] in (r["von"], r["eingereicht_von"], besitzer):
                 continue
-        yield {"titel": f"Rechnung {r['nummer']} von {r['anbieter'] or 'unbekannt'}", "stand": "Freigeben" if r["eingereicht"] else stand_r(r), "bis": r["faellig"] and "fällig " + h.datum(r["faellig"]), "ziel": url_for("rechnung", r_nr=r["id"])}
+        elif r["angehalten"]:
+            continue
+        yield {"titel": f"Rechnung {r['nummer']} von {r['anbieter'] or 'unbekannt'}", "stand": "Freigeben" if r["eingereicht"] else stand_r(r), "bis": r["faellig"] and "fällig " + h.datum(r["faellig"]), "tag": r["faellig"] or "9999", "ziel": url_for("rechnung", r_nr=r["id"])}
 
 
 def staende(con):
