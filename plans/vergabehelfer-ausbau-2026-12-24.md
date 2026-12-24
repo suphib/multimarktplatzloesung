@@ -1,7 +1,7 @@
 # Vergabehelfer: Ausbau (Auftrag Suphi, 24.12.2026)
 
 Auftrag: alles bieten, was die Konkurrenz bietet, alles mit KI steuerbar, MCP, Bankanbindung bei Bedarf.
-Entwurf: https://claude.ai/artifact/6NHe6PFHWJteBKZ2PQ1DgS#page-ausbau (Stand: gezeigt, noch nicht freigegeben, nichts gebaut).
+Entwurf: https://claude.ai/artifact/6NHe6PFHWJteBKZ2PQ1DgS#page-ausbau (von Suphi am 24.12.2026 freigegeben).
 
 ## Wettbewerb (Herstellerseiten gelesen am 24.12.2026)
 - cosinex „Modul Direktauftrag“: Rollen (Prüfer, Genehmiger, Administrator), Freigabe nach Wertgrenze und Mindestzahl an Preisen,
@@ -33,3 +33,11 @@ Leistungsbeschreibung, Bestellschreiben, Verträge und Fristen, Rechnung (PDF, X
 - Serverstandort: .135 und .100 liegen laut Messung (0,9 ms zum Netzknoten egh = Eygelshoven, 7 bis 9 ms nach Frankfurt) sehr wahrscheinlich in den Niederlanden, kein ISO-Nachweis gefunden. Website auf „EU“ berichtigt (Image 20261224-2, 30 Tests). Der AVV nennt noch „Deutschland“ (Anlage 1 und 2): vor der ersten Unterschrift berichtigen, mit Suphis Ja. Mailentwurf an 24fire liegt.
 - KI in der Testphase über das Abo, nur für Testgemeinden mit erfundenen Daten; Sperre: echte Gemeinde nur über Azure EU.
 - Stufe 1: Python-Module geschrieben (Branch `ausbau-stufe-1`), Vorlagen, Tests, Prüfung und Spielwiese offen.
+
+## Stand 24.12.2026, live
+
+- Stufe 1, Spielwiese und neue Website sind live (Image `20261224-3`, 57 Tests, Klickprobe Rechner und Handybreite, Erweiterung und Rückweg an einer Kopie der Datenbank geprobt).
+- Prüfung durch Opus: Befunde 1 bis 18 und 20 behoben oder entschärft. Offen: 8 (Lockern der Freigaberegel ist für Prüfende sichtbar, braucht aber keine zweite Bestätigung), 19 (eine Leitung kann fremde Adressen anlegen; neue Personen erst nach eigener Bestätigung zählen), 21 (Spielwiese erzeugt Vermerke unter Schreibsperre, Dauer nicht gemessen).
+- Assistent wartet auf die einmalige Anmeldung der Abo-Brücke durch Suphi, danach testen und `WEB_ASSISTENT=1` setzen. Azure-Weg des Assistenten vor der ersten echten Gemeinde einmal prüfen.
+- AVV (EU statt Deutschland) und Nutzungsbedingungen für den Test: Entwürfe bei Suphi zum Lesen, noch nicht verwenden.
+- Als Nächstes: Stufe 2.
