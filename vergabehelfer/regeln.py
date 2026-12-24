@@ -7,6 +7,7 @@ Befristet bis 31.12.2029 (Art. 20 BayWiVG). Vor Änderungen immer die amtliche �
 import re
 from datetime import date
 
+GUELTIG_AB = date(2026, 1, 1)
 GUELTIG_BIS = date(2029, 12, 31)
 STAND = "Stand 01.01.2026"
 GRUNDLAGE = "Art. 20 BayWiVG und Bekanntmachung über die Vergabe von Aufträgen im kommunalen Bereich"
@@ -16,6 +17,15 @@ ARTEN = {"leistung": ("Waren, Dienstleistungen, freiberufliche Leistungen", 100_
 def grenze(art):
     """Nach Ablauf der Befristung 0: Dann entsteht kein Vermerk mehr auf überholter Grundlage."""
     return ARTEN[art][1] if date.today() <= GUELTIG_BIS else 0
+
+
+def nachtrag_pruefen(art, tag, preis):
+    """Ein nachgetragener Auftrag kann nach anderen Regeln vergeben worden sein. Liefert den Grund oder leer."""
+    if not GUELTIG_AB.isoformat() <= tag <= GUELTIG_BIS.isoformat():
+        return "Für dieses Datum können andere Wertgrenzen gegolten haben als die hier hinterlegten."
+    if preis > ARTEN[art][1]:
+        return f"Der Preis liegt über der Grenze für Direktaufträge von {euro(ARTEN[art][1])}."
+    return ""
 
 
 def cent(roh):

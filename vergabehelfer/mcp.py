@@ -123,7 +123,7 @@ def oauth_authorize():
 
 def schluessel_ausgeben(con, nr):
     zugriff, erneuern, jetzt = secrets.token_urlsafe(32), secrets.token_urlsafe(32), int(time.time())
-    con.execute("UPDATE zugaenge SET alt=erneuern,zugriff=?,zugriff_bis=?,erneuern=?,erneuern_bis=? WHERE id=?", (h.digest(zugriff), jetzt + STUNDE, h.digest(erneuern), jetzt + 60 * TAG, nr))
+    con.execute("UPDATE zugaenge SET alt=substr(coalesce(alt,'')||' '||coalesce(erneuern,''),-6500),zugriff=?,zugriff_bis=?,erneuern=?,erneuern_bis=? WHERE id=?", (h.digest(zugriff), jetzt + STUNDE, h.digest(erneuern), jetzt + 60 * TAG, nr))
     return jsonify(access_token=zugriff, token_type="Bearer", expires_in=STUNDE, refresh_token=erneuern, scope="vergabe")
 
 
@@ -149,7 +149,7 @@ def oauth_token():
         if f.get("grant_type") == "refresh_token":
             schluessel = h.digest(f.get("refresh_token", ""))
             # Ein schon ersetzter Schlüssel taucht wieder auf: Er könnte gestohlen sein, also Zugang beenden.
-            con.execute("DELETE FROM zugaenge WHERE alt=?", (schluessel,))
+            con.execute("DELETE FROM zugaenge WHERE instr(alt,?)>0", (schluessel,))
             r = con.execute("SELECT * FROM zugaenge WHERE erneuern=? AND erneuern_bis>?", (schluessel, jetzt)).fetchone()
             if not r or r["client"] != h.digest(f.get("client_id", "")):
                 return ungueltig
@@ -204,7 +204,7 @@ def eingang():
         return rpc(nr, {})
     if was == "tools/list":
         return rpc(nr, {"tools": [{"name": name, "title": w[2], "description": w[3], "inputSchema": werkzeuge.schema(name),
-                                   "annotations": {"title": w[2], "readOnlyHint": not w[1], "destructiveHint": False, "idempotentHint": not w[1], "openWorldHint": False}}
+                                   "annotations": {"title": w[2], "readOnlyHint": not w[1], "destructiveHint": name in werkzeuge.ERSETZT, "idempotentHint": not w[1], "openWorldHint": False}}
                                   for name, w in werkzeuge.WERKZEUGE.items() if g.schreiben or not w[1]]})
     if was != "tools/call":
         return rpc(nr, fehler={"code": -32601, "message": "Method not found"}, stand=404)

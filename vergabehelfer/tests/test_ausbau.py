@@ -96,24 +96,25 @@ def test_pruefer_liest_nur():
     assert "Firma" in p.get(f"/einkauf/{nr}/lesen").text and p.post(f"/einkauf/{nr}/loeschen").location.endswith("/lesen")
     p.post(f"/einkauf/{nr}/angebote")
     assert len(sql("SELECT 1 FROM angebote")) == 1 and len(sql("SELECT 1 FROM einkaeufe")) == 1
-    assert p.get("/einstellungen").status_code == 404 and p.post("/einstellungen", was="ki", ki_extern="1").status_code == 404
+    assert p.get("/einstellungen").status_code == 404 and p.post("/einstellungen", was="ki", an="1").status_code == 404
     assert p.get("/auswertung").status_code == 200 and "Einstellungen" not in p.get("/").text
     assert p.post("/einkauf/nachtragen", bedarf="Tische", art="leistung", wert="9", anbieter="X", auftrag_am="2026-01-01").location == "/"
 
 
 def test_einstellungen_nur_eigene_gemeinde():
     a, b = rein("a@example.org"), rein("b@example.org")
-    a.post("/einstellungen", was="aktiv", nr="2")
+    a.post("/einstellungen", was="aktiv", nr="2", aktiv="0")
     a.post("/einstellungen", was="rolle", nr="2", rolle="pruefen")
     assert sql("SELECT aktiv,rolle FROM nutzer WHERE id=2")[0][:] == (1, "leiten")
-    a.post("/einstellungen", was="aktiv", nr="1")  # sich selbst nicht aussperren
+    a.post("/einstellungen", was="aktiv", nr="1", aktiv="0")  # sich selbst nicht aussperren
     assert a.get("/einstellungen").status_code == 200 and "b@example.org" not in a.get("/einstellungen").text
     assert a.post("/einstellungen", was="person", email="b@example.org", name="B", rolle="freigeben").status_code == 400
     assert a.post("/einstellungen", was="person", email="neu@example.org", name="Neu", rolle="freigeben").status_code == 302
     n = rein("neu@example.org")
     assert n.get("/").status_code == 200
     nr = sql("SELECT id FROM nutzer WHERE email='neu@example.org'")[0][0]
-    a.post("/einstellungen", was="aktiv", nr=str(nr))
+    a.post("/einstellungen", was="aktiv", nr=str(nr), aktiv="0")
+    a.post("/einstellungen", was="aktiv", nr=str(nr), aktiv="0")  # Doppelklick schaltet nicht zurück
     assert n.get("/").location == "/anmelden" and b.get("/").status_code == 200
 
 
@@ -201,7 +202,7 @@ def test_spielwiese_ist_kein_hintereingang(monkeypatch):
     chef.post("/spielwiese", was="karl")
     assert chef.get("/verwaltung").status_code == 404
     assert chef.post("/einstellungen", was="person", email="neu@example.org", name="N", rolle="leiten").status_code == 400
-    assert chef.post("/einstellungen", was="ki", ki_extern="1").status_code == 400
+    assert chef.post("/einstellungen", was="ki", an="1").status_code == 400
     chef.post("/spielwiese", was="raus")
     assert "spielwiese.invalid" not in chef.get("/verwaltung").text and "Musterhausen" not in chef.get("/verwaltung").text
     # Gesperrte Person und beendeter Test: kein Zugriff über die Spielwiese.
@@ -229,6 +230,8 @@ def test_spielwiese_grenzen():
 
 def ki_an(monkeypatch, *antworten):
     monkeypatch.setattr(h, "ki_an", lambda: "azure")
+    monkeypatch.setattr(ki, "weg", lambda con: "azure")
+    sql("UPDATE gemeinden SET assistent=1 WHERE spiel_von IS NULL")
     gesehen, folge = [], iter(antworten)
 
     def gespraech(weg, nachrichten, werkzeuge, zeit, an=True):
@@ -262,6 +265,8 @@ def test_assistent_bereitet_vor_aber_entscheidet_nicht(monkeypatch):
 
 def test_assistent_grenzen(monkeypatch):
     a, p = rein("a@example.org"), person("p@example.org", "pruefen")
+    assert a.post("/assistent", frage="Hallo Welt").location == "/"  # nicht eingeschaltet
+    a.post("/einstellungen", was="assistent", an="1")
     assert a.post("/assistent", frage="Hallo Welt").status_code == 503  # kein Dienst eingerichtet
     assert "Vorbereiten lassen" not in a.get("/").text
     gesehen = ki_an(monkeypatch, RuntimeError("kaputt"), ruf("einkauf_anlegen", bedarf="Tische", wert_euro=5), {"content": "Nur lesen.", "tool_calls": []})
@@ -338,7 +343,7 @@ def test_oauth_und_mcp():
     a, b = rein("a@example.org"), rein("b@example.org")
     w, geheim, r = verbinden(a)
     assert "noch gesperrt" in r.text and a.post("/oauth/authorize", **w, entscheidung="ja").status_code == 403
-    a.post("/einstellungen", was="ki", ki_extern="1")
+    a.post("/einstellungen", was="ki", an="1")
     w, geheim, r = verbinden(a)
     assert "claude.ai" in r.text and "https://claude.ai" in r.headers["Content-Security-Policy"]
     assert "error=access_denied" in a.post("/oauth/authorize", **w, entscheidung="nein").location
@@ -377,7 +382,7 @@ def test_mcp_ohne_und_nach_entzug():
     r = h.app.test_client().post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}, base_url="https://app.test")
     assert r.status_code == 401 and "resource_metadata" in r.headers["WWW-Authenticate"]
     a, b = rein("a@example.org"), rein("b@example.org")
-    a.post("/einstellungen", was="ki", ki_extern="1")
+    a.post("/einstellungen", was="ki", an="1")
     _, s = verbunden(a)
     nr = sql("SELECT id FROM zugaenge")[0][0]
     b.post("/ki", nr=str(nr))
@@ -387,7 +392,7 @@ def test_mcp_ohne_und_nach_entzug():
     assert "einkauf_anlegen" not in mcp(s["access_token"], "tools/list").text
     assert mcp(s["access_token"], "tools/call", name="einkauf_anlegen", arguments={"bedarf": "Tische", "wert_euro": 9}).get_json()["result"]["isError"]
     sql("UPDATE nutzer SET rolle='leiten' WHERE id=1")
-    a.post("/einstellungen", was="ki", ki_extern="0")
+    a.post("/einstellungen", was="ki", an="0")
     assert mcp(s["access_token"], "ping").status_code == 401 and not sql("SELECT 1 FROM zugaenge")
 
 
@@ -420,14 +425,14 @@ def test_alte_datenbank_wird_erweitert(tmp_path, monkeypatch):
 CREATE TABLE nutzer (id INTEGER PRIMARY KEY AUTOINCREMENT, gemeinde_id INTEGER NOT NULL REFERENCES gemeinden(id), email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, aktiv INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE sitzungen (schluessel TEXT PRIMARY KEY, nutzer_id INTEGER NOT NULL REFERENCES nutzer(id), erstellt INTEGER NOT NULL);
 CREATE TABLE einkaeufe (id INTEGER PRIMARY KEY AUTOINCREMENT, gemeinde_id INTEGER NOT NULL REFERENCES gemeinden(id), bedarf TEXT NOT NULL, art TEXT NOT NULL, wert INTEGER NOT NULL, auswahl INTEGER, begruendung TEXT NOT NULL DEFAULT '', wechsel INTEGER NOT NULL DEFAULT 0, ausland INTEGER NOT NULL DEFAULT 0, von INTEGER NOT NULL REFERENCES nutzer(id), erstellt TEXT NOT NULL, fertig TEXT, vermerk BLOB, pruefsumme TEXT, fassung INTEGER NOT NULL DEFAULT 0);
-INSERT INTO gemeinden VALUES (1,'Alt','2030-01-01','2026-12-23'); INSERT INTO nutzer VALUES (1,1,'eins@example.org','Eins',1),(2,1,'zwei@example.org','Zwei',1);
+INSERT INTO gemeinden VALUES (1,'Alt','2030-01-01','2026-12-23'); INSERT INTO nutzer VALUES (1,1,'eins@example.org','Eins',0),(2,1,'zwei@example.org','Zwei',1),(3,1,'drei@example.org','Drei',1);
 INSERT INTO einkaeufe (gemeinde_id,bedarf,art,wert,von,erstellt) VALUES (1,'Tische','leistung',100,1,'2026-12-23T10:00:00');""")
     alt.close()
     monkeypatch.setattr(h, "DATEN", Path(tmp_path))
     h.start()
     h.start()
-    assert [z[0] for z in sql("SELECT rolle FROM nutzer ORDER BY id")] == ["leiten", "bearbeiten"]
-    assert sql("SELECT freigabe_ab,mindest_angebote,ki_extern,spiel_von FROM gemeinden")[0][:] == (None, 0, 0, None)
+    assert [z[0] for z in sql("SELECT rolle FROM nutzer ORDER BY id")] == ["bearbeiten", "leiten", "bearbeiten"]
+    assert sql("SELECT freigabe_ab,mindest_angebote,ki_extern,assistent,spiel_von FROM gemeinden")[0][:] == (None, 0, 0, 0, None)
     assert sql("SELECT warengruppe,nachgetragen,eingereicht FROM einkaeufe")[0][:] == ("", 0, None)
 
 
@@ -439,4 +444,122 @@ def test_ausgabe_enthaelt_neues_aber_keine_spielwiese():
     ziel = io.BytesIO()
     gemeinde.ausgeben(1, ziel)
     daten = json.loads(zipfile.ZipFile(ziel).read("daten.json"))
-    assert len(daten["einkaeufe"]) == 1 and daten["protokoll"][0]["was"] == "Einkauf angelegt" and "Streusalz" not in json.dumps(daten)
+    assert len(daten["einkaeufe"]) == 1 and daten["protokoll"][0]["was"].startswith("Einkauf angelegt") and "Streusalz" not in json.dumps(daten)
+
+
+# --- Befunde der Prüfung vom 24.12.2026 ------------------------------------------------------
+
+def test_ki_werte_braucht_ein_mensch(monkeypatch):
+    a = rein("a@example.org")
+    ki_an(monkeypatch, ruf("einkauf_anlegen", bedarf="Pflaster am Dorfplatz", wert_euro=180000, art="bau"), {"content": "Fertig.", "tool_calls": []})
+    a.post("/assistent", frage="Pflaster am Dorfplatz, 180000 Euro")
+    nr = sql("SELECT id FROM einkaeufe")[0][0]
+    assert a.get(f"/einkauf/{nr}/angebote").location.endswith("/bedarf")
+    x = angebot(a, nr, "Tiefbau", "170.000")
+    assert a.post(f"/einkauf/{nr}/auswahl", auswahl=x).location.endswith("/bedarf")
+    seite = a.get(f"/einkauf/{nr}/bedarf").text
+    assert "Stimmen diese Angaben?" in seite and "Angaben stimmen, weiter" in seite
+    fassung = re.search(r'name="fassung" value="(\d+)"', seite)[1]
+    # Der Mensch berichtigt die Art: Damit gilt die niedrigere Grenze, und der Verlauf nennt alt und neu.
+    a.post(f"/einkauf/{nr}/bedarf", bedarf="Pflaster am Dorfplatz", art="leistung", wert="180.000", fassung=fassung)
+    was = sql("SELECT was,weg FROM protokoll WHERE einkauf_id=? ORDER BY id DESC", nr)[0]
+    assert "Art geändert von Bauleistungen auf Waren" in was[0] and "Angaben der KI geprüft" in was[0] and was[1] == ""
+    assert "Vergabestelle" in a.get(f"/einkauf/{nr}/bedarf").text
+    # Altes Formular überschreibt nichts.
+    r = a.post(f"/einkauf/{nr}/bedarf", bedarf="Alt", art="bau", wert="5", fassung=fassung)
+    assert r.status_code == 409 and "Dorfplatz" in r.text and sql("SELECT wert FROM einkaeufe")[0][0] == 18000000
+
+
+def test_ki_ersetzt_keinen_fremden_text():
+    a = rein("a@example.org")
+    a.post("/einstellungen", was="ki", an="1")
+    _, s = verbunden(a)
+
+    def rufen(name, **w):
+        return mcp(s["access_token"], "tools/call", name=name, arguments=w).get_json()["result"]
+    nr, _ = einkauf(a)
+    x = angebot(a, nr, "Firma", "70")
+    assert not rufen("begruendung_vorbereiten", nummer=nr, angebot=x, begruendung="Einziger Anbieter mit Aufbau vor Ort.")["isError"]
+    assert "von einer KI vorbereitet" in a.get(f"/einkauf/{nr}/begruendung").text
+    assert not rufen("begruendung_vorbereiten", nummer=nr, angebot=x, begruendung="Einziger Anbieter mit Aufbau und Abholung.")["isError"]
+    begruenden(a, nr, grund="Von Hand geschrieben und gut überlegt.")
+    for name, w in (("begruendung_vorbereiten", dict(angebot=x, begruendung="Überschrieben")), ("einkauf_aendern", dict(wert_euro=5)), ("angebot_eintragen", dict(anbieter="Y", preis_netto_euro=1))):
+        assert rufen(name, nummer=nr, **w)["isError"], name
+    assert not rufen("einkauf_aendern", nummer=nr, warengruppe="39")["isError"]
+    assert sql("SELECT begruendung,ki_werte FROM einkaeufe WHERE id=?", nr)[0][:] == ("Von Hand geschrieben und gut überlegt.", 0)
+    hinweise = {x["name"]: x["annotations"]["destructiveHint"] for x in mcp(s["access_token"], "tools/list").get_json()["result"]["tools"]}
+    assert hinweise["einkauf_aendern"] and hinweise["begruendung_vorbereiten"] and not hinweise["einkauf_anlegen"]
+    # Rechte gelten je Aufruf, nicht je Lauf.
+    import werkzeuge
+    with h.app.test_request_context():
+        with h.db() as con:
+            h.rechte(con.execute(h.NUTZER.format("(SELECT 1 AS nutzer_id) x") + "1=1").fetchone(), "KI-Assistent")
+        sql("UPDATE nutzer SET aktiv=0 WHERE id=1")
+        with pytest.raises(werkzeuge.Abgelehnt):
+            werkzeuge.ausfuehren("einkaeufe_auflisten", {})
+
+
+def test_abo_sperre_gilt_mitten_im_gespraech(monkeypatch):
+    monkeypatch.setattr(ki, "Leitung", lambda *a, **k: pytest.fail("Das Abo wurde trotz echter Gemeinde gefragt"))
+    with pytest.raises(RuntimeError):
+        ki.abo("Text", {}, 5)
+
+
+def test_nachtrag_einmal_und_mit_hinweis():
+    a = rein("a@example.org")
+    werte = dict(bedarf="Alter Traktor", art="leistung", anbieter="Traktoren Muster", einmal="abc123")
+    ort = a.post("/einkauf/nachtragen", wert="120.000", auftrag_am="20260203", **werte).location
+    assert a.post("/einkauf/nachtragen", wert="120.000", auftrag_am="20260203", **werte).location == "/" and len(sql("SELECT 1 FROM einkaeufe")) == 1
+    assert sql("SELECT auftrag_am FROM einkaeufe")[0][0] == "2026-02-03" and "über der Grenze" in a.get(ort).text
+    a.post("/einkauf/nachtragen", wert="50", auftrag_am="2024-05-01", **{**werte, "einmal": "x"})
+    for jahr, grund in ((2026, "über der Grenze"), (2024, "andere Wertgrenzen")):
+        zeile = list(csv.reader(io.StringIO(a.get(f"/auswertung.csv?jahr={jahr}").text.lstrip("\ufeff")), delimiter=";"))[1]
+        assert zeile[11] == "Bitte prüfen" and grund in zeile[12]
+
+
+def test_pruefer_sieht_regeln_und_loeschungen():
+    a, p, x = rein("a@example.org"), person("p@example.org", "pruefen"), person("x@example.org", "bearbeiten")
+    person("zwei@example.org", "freigeben")
+    a.post("/einstellungen", was="regeln", freigabe_ab="500", mindest_angebote="0")
+    nr, _ = einkauf(a)
+    a.post(f"/einkauf/{nr}/loeschen")
+    assert "Freigaberegel geändert: ab 500 €" in p.get("/auswertung").text and f"Einkauf gelöscht (Nummer {nr})" in p.get("/auswertung").text
+    assert "Freigaberegel geändert" not in x.get("/auswertung").text
+
+
+def test_nach_testende_nur_noch_abschalten():
+    a = rein("a@example.org")
+    x = person("x@example.org", "bearbeiten")
+    nr = sql("SELECT id FROM nutzer WHERE email='x@example.org'")[0][0]
+    a.post("/einstellungen", was="ki", an="1")
+    sql("UPDATE gemeinden SET test_bis='2026-01-01' WHERE id=1")
+    assert a.post("/einstellungen", was="assistent", an="1").status_code == 400
+    assert a.post("/einstellungen", was="ki", an="0").status_code == 302 and a.post("/einstellungen", was="aktiv", nr=str(nr), aktiv="0").status_code == 302
+    assert x.get("/").location == "/anmelden" and sql("SELECT ki_extern FROM gemeinden WHERE id=1")[0][0] == 0
+
+
+def test_tagesgrenzen_je_gemeinde(monkeypatch):
+    a, b = rein("a@example.org"), rein("b@example.org")
+    monkeypatch.setattr(h, "MAILS_JE_GEMEINDE", 1)
+    vorher = len(h.post)
+    a.post("/anmelden", email="a@example.org")
+    assert len(h.post) == vorher  # A-Dorf ist für heute fertig
+    monkeypatch.setattr(h, "MAILS_JE_TAG", 1)
+    from test_helfer import Browser
+    antworten = [Browser().post("/anmelden", email=m) for m in ("b@example.org", "gibtsnicht@example.org")]
+    assert [r.status_code for r in antworten] == [503, 503] and "keine weiteren Codes" in antworten[0].text
+    # Ist das KI-Kontingent leer, steht der Grund auf der Seite, und die Datei bleibt erhalten.
+    ki_an(monkeypatch)
+    monkeypatch.setattr(h, "KI_JE_TAG", 0)
+    nr, _ = einkauf(b)
+    r = b.c.post(f"/einkauf/{nr}/angebote", data={"datei": (io.BytesIO(b"%PDF-1.4"), "a.pdf"), "auslesen": "1"}, headers={"Origin": "https://app.test"}, base_url="https://app.test")
+    assert "für heute aufgebraucht" in r.text and re.search(rf'action="/einkauf/{nr}/angebote/\d+"', r.text) and len(sql("SELECT 1 FROM angebote WHERE datei IS NOT NULL")) == 1
+
+
+def test_betreiber_vergibt_aufgabe():
+    chef = rein("chef@example.org")
+    chef.post("/verwaltung", was="nutzer", nr="1", name="N", email="neu@example.org", rolle="freigeben")
+    nr, rolle = sql("SELECT id,rolle FROM nutzer WHERE email='neu@example.org'")[0]
+    assert rolle == "freigeben"
+    chef.post("/verwaltung", was="rolle", nr=str(nr), rolle="leiten")
+    assert sql("SELECT rolle FROM nutzer WHERE id=?", nr)[0][0] == "leiten"

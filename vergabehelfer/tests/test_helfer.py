@@ -217,7 +217,7 @@ def test_verwaltung():
     assert chef.post("/verwaltung", was="gemeinde", gemeinde="Neudorf", name="N", email="neu@example.org").status_code == 302
     assert "Neudorf" in rein("neu@example.org").get("/").text
     assert chef.post("/verwaltung", was="nutzer", nr=1, name="N", email="neu@example.org").status_code == 400
-    chef.post("/verwaltung", was="aktiv", nr=1)
+    chef.post("/verwaltung", was="aktiv", nr=1, aktiv="0")
     assert a.get("/").location == "/anmelden"
 
 

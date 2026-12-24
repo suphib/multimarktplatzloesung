@@ -40,6 +40,11 @@ class Leitung(http.client.HTTPConnection):
 
 
 def abo(text, schema, zeit):
+    # Vor jeder einzelnen Anfrage: Eine echte Gemeinde kann während eines laufenden Gesprächs dazukommen.
+    import helfer as h
+    with h.db() as con:
+        if echte_gemeinde(con):
+            raise RuntimeError("Das Abo ist für echte Gemeinden gesperrt")
     leitung = Leitung("abo", timeout=max(1, zeit))
     try:
         leitung.request("POST", "/", json.dumps({"text": text, "schema": schema, "sekunden": max(1, int(zeit) - 2)}).encode(), {"Content-Type": "application/json"})

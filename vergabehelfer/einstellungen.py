@@ -2,6 +2,7 @@
 from flask import abort, g, redirect, render_template, request, url_for
 
 import helfer as h
+import ki
 
 
 @h.app.route("/einstellungen", methods=["GET", "POST"])
@@ -15,7 +16,8 @@ def einstellungen():
             con.execute("BEGIN IMMEDIATE")
             was, nr = request.form.get("was"), request.form.get("nr", type=int)
             person = con.execute("SELECT * FROM nutzer WHERE id=? AND gemeinde_id=?", (nr, eigene)).fetchone()
-            if not g.offen:
+            aus = (was == "aktiv" and request.form.get("aktiv") == "0") or (was in ("ki", "assistent") and request.form.get("an") != "1")
+            if not g.offen and not aus:  # Sperren und Abschalten geht immer
                 fehler = "Der Test ist beendet. Einstellungen lassen sich nicht mehr ändern."
             elif g.spiel and was != "regeln":
                 fehler = "In der Spielwiese lassen sich nur die Freigaberegeln ändern. Personen und KI-Programme verwalten Sie in Ihrer Gemeinde."
@@ -30,12 +32,16 @@ def einstellungen():
                     con.execute("UPDATE gemeinden SET freigabe_ab=?,mindest_angebote=? WHERE id=?", (ab, anzahl, eigene))
                     h.protokoll(con, f"Freigaberegel geändert: ab {h.euro(ab) if ab else 'keinem Betrag'}, bei weniger als {anzahl} Angeboten")
             elif was == "ki":
-                an = request.form.get("ki_extern") == "1"
+                an = request.form.get("an") == "1"
                 con.execute("UPDATE gemeinden SET ki_extern=? WHERE id=?", (an, eigene))
                 if not an:
                     for tabelle in ("zugaenge", "freischaltungen"):
                         con.execute(f"DELETE FROM {tabelle} WHERE nutzer_id IN (SELECT id FROM nutzer WHERE gemeinde_id=?)", (eigene,))
                 h.protokoll(con, "Eigene KI-Programme erlaubt" if an else "Eigene KI-Programme gesperrt und alle getrennt")
+            elif was == "assistent":
+                an = request.form.get("an") == "1"
+                con.execute("UPDATE gemeinden SET assistent=? WHERE id=?", (an, eigene))
+                h.protokoll(con, "Eingebauten Assistenten eingeschaltet" if an else "Eingebauten Assistenten ausgeschaltet")
             elif was == "person":
                 email, name, rolle = h.text("email", 200).lower(), h.text("name", 120), request.form.get("rolle")
                 if not h.EMAIL.fullmatch(email) or not name or rolle not in h.ROLLEN:
@@ -48,9 +54,11 @@ def einstellungen():
                     con.execute("INSERT INTO nutzer (gemeinde_id,email,name,rolle) VALUES (?,?,?,?)", (eigene, email, name, rolle))
                     h.protokoll(con, f"Zugang für {name} angelegt: {h.ROLLEN[rolle]}")
             elif was in ("rolle", "aktiv") and person and person["id"] != g.nutzer["id"]:
-                if was == "aktiv":
-                    h.zugang_umschalten(con, nr)
-                    h.protokoll(con, f"Zugang für {person['name']} {'gesperrt' if person['aktiv'] else 'freigegeben'}")
+                if was == "aktiv" and request.form.get("aktiv") in ("0", "1"):
+                    aktiv = int(request.form["aktiv"])
+                    if aktiv != person["aktiv"]:
+                        h.zugang_setzen(con, nr, aktiv)
+                        h.protokoll(con, f"Zugang für {person['name']} {'freigegeben' if aktiv else 'gesperrt'}")
                 elif request.form.get("rolle") in h.ROLLEN:
                     con.execute("UPDATE nutzer SET rolle=? WHERE id=?", (request.form["rolle"], nr))
                     h.protokoll(con, f"Aufgabe von {person['name']} geändert: {h.ROLLEN[request.form['rolle']]}")
@@ -60,5 +68,5 @@ def einstellungen():
                 return redirect(url_for("einstellungen", gespeichert=1))
         m = con.execute("SELECT * FROM gemeinden WHERE id=?", (eigene,)).fetchone()
         personen = con.execute("SELECT * FROM nutzer WHERE gemeinde_id=? ORDER BY aktiv DESC,name", (eigene,)).fetchall()
-        historie = con.execute("SELECT p.*, n.name FROM protokoll p JOIN nutzer n ON n.id=p.nutzer_id WHERE p.gemeinde_id=? AND p.einkauf_id IS NULL ORDER BY p.id DESC LIMIT 20", (eigene,)).fetchall()
-    return render_template("einstellungen.html", m=m, personen=personen, historie=historie, fehler=fehler, gespeichert=request.args.get("gespeichert") == "1" and not fehler), 400 if fehler else 200
+        historie, ki_weg = h.aenderungen(con), ki.weg(con)
+    return render_template("einstellungen.html", m=m, personen=personen, historie=historie, ki_weg=ki_weg, fehler=fehler, gespeichert=request.args.get("gespeichert") == "1" and not fehler), 400 if fehler else 200

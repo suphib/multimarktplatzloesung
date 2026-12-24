@@ -25,7 +25,7 @@ from werkzeug.exceptions import NotFound
 import auslesen
 import ki
 import vermerk
-from regeln import ARTEN, STAND, cent, euro, grenze
+from regeln import ARTEN, STAND, cent, euro, grenze, nachtrag_pruefen
 from warengruppen import GRUPPEN, name as gruppenname
 
 DATEN = Path(os.environ.get("DATEN", "/data"))
@@ -34,7 +34,7 @@ VERSAND = os.environ.get("VERSAND", "1") == "1"
 ABSENDER = os.environ.get("ABSENDER", "suphi@wp-workers.de")
 HERKUNFT = os.environ.get("HERKUNFT", "https://app.procurement-ai.de")
 CODE_MINUTEN, VERSUCHE, SITZUNG_TAGE = 10, 5, 14
-MAILS_JE_TAG = int(os.environ.get("MAILS_JE_TAG", "40"))
+MAILS_JE_TAG, MAILS_JE_GEMEINDE = int(os.environ.get("MAILS_JE_TAG", "40")), int(os.environ.get("MAILS_JE_GEMEINDE", "20"))
 COOKIE, COOKIE_CODE, COOKIE_WEITER = "__Host-helfer", "__Host-helfer-code", "__Host-helfer-weiter"
 OFFEN = "Ausschlaggebend war:"
 EMAIL = re.compile(r"[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}")
@@ -67,11 +67,13 @@ CREATE INDEX IF NOT EXISTS zugriffe_zeit ON zugriffe(art, zeit);
 # Spalten, die nach dem ersten Betrieb dazukamen. Voreinstellung ist immer das bisherige Verhalten.
 SPALTEN = {
     "gemeinden": {"freigabe_ab": "INTEGER", "mindest_angebote": "INTEGER NOT NULL DEFAULT 0", "ki_extern": "INTEGER NOT NULL DEFAULT 0",
+                  "assistent": "INTEGER NOT NULL DEFAULT 0",
                   "spiel_von": "INTEGER REFERENCES nutzer(id)"},
     "sitzungen": {"als": "INTEGER REFERENCES nutzer(id)"},
     "nutzer": {"rolle": "TEXT NOT NULL DEFAULT 'bearbeiten'"},
     "einkaeufe": {"warengruppe": "TEXT NOT NULL DEFAULT ''", "eingereicht": "TEXT", "eingereicht_von": "INTEGER REFERENCES nutzer(id)", "freigegeben_von": "INTEGER REFERENCES nutzer(id)",
-                  "hinweis": "TEXT NOT NULL DEFAULT ''", "nachgetragen": "INTEGER NOT NULL DEFAULT 0", "auftrag_am": "TEXT", "uebung": "TEXT NOT NULL DEFAULT ''"},
+                  "hinweis": "TEXT NOT NULL DEFAULT ''", "nachgetragen": "INTEGER NOT NULL DEFAULT 0", "auftrag_am": "TEXT", "uebung": "TEXT NOT NULL DEFAULT ''",
+                  "ki_werte": "INTEGER NOT NULL DEFAULT 0", "ki_text": "INTEGER NOT NULL DEFAULT 0"},
 }
 ROLLEN = {"bearbeiten": "Einkäufe bearbeiten", "freigeben": "Bearbeiten und freigeben", "leiten": "Freigeben, Regeln und Personen verwalten", "pruefen": "Nur lesen, für die Prüfung"}
 
@@ -100,13 +102,15 @@ def start():
     with db() as con:
         con.execute("PRAGMA journal_mode=WAL")
         con.executescript(SCHEMA)
+        # Ganz oder gar nicht: Ein Abbruch hinterlässt keine halb erweiterte Datenbank.
+        con.execute("BEGIN IMMEDIATE")
         for tabelle, spalten in SPALTEN.items():
             vorhanden = {z["name"] for z in con.execute(f"PRAGMA table_info({tabelle})")}
             for spalte, typ in spalten.items():
                 if spalte not in vorhanden:
                     con.execute(f"ALTER TABLE {tabelle} ADD COLUMN {spalte} {typ}")
                     if spalte == "rolle":
-                        con.execute("UPDATE nutzer SET rolle='leiten' WHERE id IN (SELECT min(id) FROM nutzer GROUP BY gemeinde_id)")
+                        con.execute("UPDATE nutzer SET rolle='leiten' WHERE id IN (SELECT min(id) FROM nutzer WHERE aktiv=1 GROUP BY gemeinde_id)")
     # Läuft durch --preload nur einmal vor den Prozessen.
     datei = DATEN / "geheim"
     if not datei.exists():
@@ -191,7 +195,7 @@ def mail_versuchen(an, code):
         app.logger.error("Anmeldecode nicht verschickt: %s", type(ausnahme).__name__)
 
 
-NUTZER = ("SELECT n.*, m.name AS gemeinde, m.test_bis, m.freigabe_ab, m.mindest_angebote, m.ki_extern, m.spiel_von FROM {} "
+NUTZER = ("SELECT n.*, m.name AS gemeinde, m.test_bis, m.freigabe_ab, m.mindest_angebote, m.ki_extern, m.assistent, m.spiel_von FROM {} "
           "JOIN nutzer n ON n.id=x.nutzer_id JOIN gemeinden m ON m.id=n.gemeinde_id WHERE n.aktiv=1 AND ")
 # Diese Wege nutzen Programme ohne Browser. Sie lesen kein Cookie und haben eine eigene Prüfung.
 OHNE_BROWSER = {"mcp_eingang", "oauth_token", "oauth_anmelden"}
@@ -274,11 +278,16 @@ def bearbeiten(f):
 
 def geaendert(con, nr):
     """Begründung und Bestätigungen beziehen sich auf den alten Stand und gelten nicht mehr."""
-    con.execute("UPDATE einkaeufe SET begruendung='',wechsel=0,ausland=0,fassung=fassung+1 WHERE id=?", (nr,))
+    con.execute("UPDATE einkaeufe SET begruendung='',ki_text=0,wechsel=0,ausland=0,fassung=fassung+1 WHERE id=?", (nr,))
 
 
 def seite_von(e):
-    return "schritt_vermerk" if e["fertig"] else "schritt_freigabe" if e["eingereicht"] else "schritt_angebote"
+    return "schritt_vermerk" if e["fertig"] else "schritt_freigabe" if e["eingereicht"] else "schritt_bedarf" if e["ki_werte"] else "schritt_angebote"
+
+
+def aenderungen(con):
+    """Regeln, Personen und Löschungen: Das soll auch sehen, wer nur prüft."""
+    return con.execute("SELECT p.*, n.name FROM protokoll p JOIN nutzer n ON n.id=p.nutzer_id WHERE p.gemeinde_id=? AND (p.einkauf_id IS NULL OR p.was LIKE '%gelöscht') ORDER BY p.id DESC LIMIT 50", (g.nutzer["gemeinde_id"],)).fetchall()
 
 
 def stand_von(e):
@@ -299,7 +308,7 @@ def ueber_grenze(e, preis=None):
 
 @app.context_processor
 def allgemein():
-    return {"version": VERSION, "seite_von": seite_von, "stand_von": stand_von, "gruppen": GRUPPEN, "rollen": ROLLEN, "spiel_personen": SPIEL_PERSONEN}
+    return {"version": VERSION, "seite_von": seite_von, "stand_von": stand_von, "gruppen": GRUPPEN, "rollen": ROLLEN, "arten": ARTEN, "spiel_personen": SPIEL_PERSONEN}
 
 
 @app.get("/status")
@@ -326,7 +335,15 @@ def anmelden():
         con.execute("BEGIN IMMEDIATE")
         if zu_viele(con, "code-ip", absender_kennung(), 20) or zu_viele(con, "code", kennung, 5) or zu_viele(con, "code-tag", kennung, 12, 86400):
             return render_template("anmelden.html", fehler="Zu viele Codes angefordert. Bitte versuchen Sie es später erneut."), 429
-        senden = bool(con.execute("SELECT 1 FROM nutzer n JOIN gemeinden m ON m.id=n.gemeinde_id WHERE n.email=? AND n.aktiv=1 AND m.spiel_von IS NULL", (email,)).fetchone())
+        # Für alle Adressen gleich, sonst verriete die Meldung, wer einen Zugang hat.
+        if con.execute("SELECT count(*) FROM zugriffe WHERE art='mail' AND zeit>?", (int(time.time()) - 86400,)).fetchone()[0] >= MAILS_JE_TAG:
+            app.logger.error("Tagesgrenze für Anmeldecodes erreicht")
+            return render_template("anmelden.html", fehler="Heute lassen sich keine weiteren Codes verschicken. Bitte rufen Sie uns an: 01575 5575928."), 503
+        ziel = con.execute("SELECT m.id FROM nutzer n JOIN gemeinden m ON m.id=n.gemeinde_id WHERE n.email=? AND n.aktiv=1 AND m.spiel_von IS NULL", (email,)).fetchone()
+        senden = bool(ziel)
+        if senden and zu_viele(con, "mail-gemeinde", str(ziel["id"]), MAILS_JE_GEMEINDE, 86400):
+            app.logger.error("Tagesgrenze für Anmeldecodes einer Gemeinde erreicht")
+            senden = False
         if senden and zu_viele(con, "mail", "alle", MAILS_JE_TAG, 86400):
             app.logger.error("Tagesgrenze für Anmeldecodes erreicht")
             senden = False
@@ -380,19 +397,21 @@ def abmelden():
 def uebersicht():
     with db() as con:
         liste = einkaeufe_liste(con)
-        rest = ki_rest(con) if g.schreiben and ki.weg(con) else None
+        ki_weg = ki.weg(con) if g.schreiben and g.echt["assistent"] else ""
+        rest = ki_rest(con) if ki_weg else None
     wartet = [e for e in liste if e["eingereicht"] and not e["fertig"] and darf_freigeben(e)]
-    return render_template("uebersicht.html", liste=liste, wartet=wartet, rest=rest)
+    return render_template("uebersicht.html", liste=liste, wartet=wartet, rest=rest, ki_weg=ki_weg)
 
 
 def einkaeufe_liste(con):
-    return con.execute("SELECT e.id,e.bedarf,e.art,e.wert,e.erstellt,e.fertig,e.eingereicht,e.eingereicht_von,e.von,e.hinweis,e.nachgetragen,e.auftrag_am,e.warengruppe,e.uebung,a.anbieter,a.preis "
+    return con.execute("SELECT e.id,e.bedarf,e.art,e.wert,e.erstellt,e.fertig,e.eingereicht,e.eingereicht_von,e.von,e.hinweis,e.nachgetragen,e.auftrag_am,e.warengruppe,e.uebung,e.ki_werte,a.anbieter,a.preis "
                        "FROM einkaeufe e LEFT JOIN angebote a ON a.id=e.auswahl WHERE e.gemeinde_id=? ORDER BY e.id DESC", (g.nutzer["gemeinde_id"],)).fetchall()
 
 
 # --- Kontingent für den eingebauten Assistenten ----------------------------------
 
 KI_JE_MONAT = int(os.environ.get("KI_JE_MONAT", "200"))
+KI_JE_TAG = int(os.environ.get("KI_JE_TAG", "30"))
 KI_JE_TAG_GESAMT = int(os.environ.get("KI_JE_TAG_GESAMT", "60"))
 
 
@@ -414,6 +433,8 @@ def ki_nehmen():
         con.execute("BEGIN IMMEDIATE")
         if not ki_rest(con):
             return "Das KI-Kontingent Ihrer Gemeinde ist für diesen Monat aufgebraucht. Ohne KI geht es wie gewohnt weiter."
+        if con.execute("SELECT coalesce(sum(anfragen),0) FROM ki_nutzung WHERE gemeinde_id=? AND tag=?", (g.echt["gemeinde_id"], tag)).fetchone()[0] >= KI_JE_TAG:
+            return "Das KI-Kontingent Ihrer Gemeinde ist für heute aufgebraucht. Morgen geht es weiter, ohne KI wie gewohnt."
         if con.execute("SELECT coalesce(sum(anfragen),0) FROM ki_nutzung WHERE tag=?", (tag,)).fetchone()[0] >= KI_JE_TAG_GESAMT:
             app.logger.error("Tagesgrenze für KI-Anfragen erreicht")
             return "Die KI ist heute ausgelastet. Bitte versuchen Sie es morgen wieder oder arbeiten Sie ohne KI weiter."
@@ -427,17 +448,32 @@ def ki_tokens(zahl):
 
 
 def einkauf_anlegen(con, werte):
-    nr = con.execute("INSERT INTO einkaeufe (gemeinde_id,bedarf,art,wert,warengruppe,von,erstellt) VALUES (?,?,?,?,?,?,?)",
-                     (g.nutzer["gemeinde_id"], werte["bedarf"], werte["art"], werte["wert"], werte["warengruppe"], g.nutzer["id"], datetime.now().isoformat(timespec="seconds"))).lastrowid
-    protokoll(con, "Einkauf angelegt", nr)
+    nr = con.execute("INSERT INTO einkaeufe (gemeinde_id,bedarf,art,wert,warengruppe,von,erstellt,ki_werte) VALUES (?,?,?,?,?,?,?,?)",
+                     (g.nutzer["gemeinde_id"], werte["bedarf"], werte["art"], werte["wert"], werte["warengruppe"], g.nutzer["id"], datetime.now().isoformat(timespec="seconds"), bool(g.weg))).lastrowid
+    protokoll(con, f"Einkauf angelegt: {ARTEN[werte['art']][0]}, {euro(werte['wert'])}", nr)
     return nr
 
 
 def einkauf_aendern(con, e, werte):
-    if any(werte[k] != e[k] for k in werte):
-        con.execute("UPDATE einkaeufe SET bedarf=?,art=?,wert=?,warengruppe=? WHERE id=?", (werte["bedarf"], werte["art"], werte["wert"], werte["warengruppe"], e["id"]))
+    """Speichert Änderungen. Was eine KI gesetzt hat, gilt erst, wenn ein Mensch das Formular abschickt."""
+    was = []
+    if werte["bedarf"] != e["bedarf"]:
+        was.append("Bedarf geändert")
+    if werte["art"] != e["art"]:
+        was.append(f"Art geändert von {ARTEN[e['art']][0]} auf {ARTEN[werte['art']][0]}")
+    if werte["wert"] != e["wert"]:
+        was.append(f"Wert geändert von {euro(e['wert'])} auf {euro(werte['wert'])}")
+    if was:
+        # Die Begründung bezieht sich auf Bedarf, Art und Wert, nicht auf die Warengruppe.
         geaendert(con, e["id"])
-        protokoll(con, "Bedarf geändert", e["id"])
+    if werte["warengruppe"] != e["warengruppe"]:
+        was.append("Warengruppe geändert")
+    if e["ki_werte"] and not g.weg:
+        was.append("Angaben der KI geprüft")
+    if was:
+        con.execute("UPDATE einkaeufe SET bedarf=?,art=?,wert=?,warengruppe=?,ki_werte=? WHERE id=?",
+                    (werte["bedarf"], werte["art"], werte["wert"], werte["warengruppe"], bool(g.weg and (e["ki_werte"] or was != ["Warengruppe geändert"])), e["id"]))
+        protokoll(con, ". ".join(was), e["id"])
 
 
 def bedarf_formular(e):
@@ -469,6 +505,8 @@ def neu():
 def schritt_bedarf(con, e):
     if request.method != "POST":
         return render_template("bedarf.html", e=e, werte=e, arten=ARTEN, stand=STAND, schritt=1, ueber=ueber_grenze(e))
+    if request.form.get("fassung", str(e["fassung"])) != str(e["fassung"]):
+        return render_template("bedarf.html", e=e, werte=e, arten=ARTEN, stand=STAND, schritt=1, ueber=ueber_grenze(e), fehler="Der Einkauf wurde inzwischen geändert. Hier steht der neue Stand. Bitte tragen Sie Ihre Änderung noch einmal ein."), 409
     werte, seite, stand = bedarf_formular(e)
     if seite:
         return seite, stand
@@ -491,18 +529,22 @@ def nachtragen():
     if not g.schreiben:
         return redirect(url_for("uebersicht"))
     if request.method != "POST":
-        return render_template("nachtragen.html", werte={}, arten=ARTEN)
+        return render_template("nachtragen.html", werte={"einmal": secrets.token_hex(8)}, arten=ARTEN)
     werte, seite, stand = bedarf_formular(None)
     anbieter, tag = text("anbieter", 150), request.form.get("auftrag_am", "")
     try:
-        tag_gut = "2000-01-01" <= date.fromisoformat(tag).isoformat() <= date.today().isoformat()
+        tag = date.fromisoformat(tag).isoformat()
+        tag_gut = "2000-01-01" <= tag <= date.today().isoformat()
     except ValueError:
         tag_gut = False
     if seite or not anbieter or not tag_gut:
-        return render_template("nachtragen.html", werte={**werte, "roh": text("wert", 30), "anbieter": anbieter, "auftrag_am": tag}, arten=ARTEN,
+        return render_template("nachtragen.html", werte={**werte, "roh": text("wert", 30), "anbieter": anbieter, "auftrag_am": tag, "einmal": text("einmal", 32)}, arten=ARTEN,
                                fehler="Bitte füllen Sie alle Felder aus. Das Datum darf nicht in der Zukunft liegen."), 400
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
+        # Ein zweiter Klick auf dasselbe Formular legt nichts doppelt an.
+        if text("einmal", 32) and zu_viele(con, "einmal", text("einmal", 32), 1, 86400):
+            return redirect(url_for("uebersicht"))
         nr = einkauf_anlegen(con, werte)
         a = con.execute("INSERT INTO angebote (einkauf_id,anbieter,preis,geprueft) VALUES (?,?,?,1)", (nr, anbieter, werte["wert"])).lastrowid
         con.execute("UPDATE einkaeufe SET auswahl=?,nachgetragen=1,auftrag_am=?,fertig=? WHERE id=?", (a, tag, datetime.now().isoformat(timespec="seconds"), nr))
@@ -542,7 +584,7 @@ def angebote_seite(con, e, fehler="", stand=200):
 @app.get("/einkauf/<int:nr>/angebote")
 @bearbeiten
 def schritt_angebote(con, e):
-    return redirect(url_for("schritt_bedarf", nr=e["id"])) if ueber_grenze(e) else angebote_seite(con, e)
+    return redirect(url_for("schritt_bedarf", nr=e["id"])) if ueber_grenze(e) or e["ki_werte"] else angebote_seite(con, e)
 
 
 @app.post("/einkauf/<int:nr>/angebote")
@@ -552,17 +594,22 @@ def angebot_neu(nr):
     with db() as con:
         einkauf_lesen(con, nr)
     datei, werte, name, inhalt, fehler = request.files.get("datei"), {}, None, None, ""
+    meldung = ""
     if datei and datei.filename:
         inhalt = datei.read()
         name = re.sub(r"[^\w. ()-]", "_", re.sub(r"\.pdf$", "", datei.filename, flags=re.I))[-100:] + ".pdf"
         if len(inhalt) > 10 * 1024 * 1024 or not inhalt.startswith(b"%PDF-"):
             fehler = "Bitte laden Sie eine PDF-Datei mit höchstens 10 MB hoch."
-        elif g.schreiben and request.form.get("auslesen") == "1" and ki_an() and not ki_nehmen():
-            try:
-                werte = auslesen.angebot(inhalt, ki_an())
-            except Exception as ausnahme:
-                app.logger.warning("Angebot nicht ausgelesen: %s", type(ausnahme).__name__)
-    return angebot_speichern(nr=nr, werte=werte, name=name, inhalt=inhalt, fehler=fehler)
+        elif g.schreiben and request.form.get("auslesen") == "1" and ki_an():
+            meldung = ki_nehmen()
+            if not meldung:
+                try:
+                    werte = auslesen.angebot(inhalt, ki_an())
+                except Exception as ausnahme:
+                    app.logger.warning("Angebot nicht ausgelesen: %s", type(ausnahme).__name__)
+                if not any(werte.values()):
+                    meldung = "Die Datei ist gespeichert, ließ sich aber nicht automatisch auslesen. Bitte tragen Sie die Angaben ein."
+    return angebot_speichern(nr=nr, werte=werte, name=name, inhalt=inhalt, fehler=fehler, meldung=meldung)
 
 
 def angebot_anlegen(con, e, anbieter, preis, lieferzeit, name=None, inhalt=None):
@@ -573,12 +620,14 @@ def angebot_anlegen(con, e, anbieter, preis, lieferzeit, name=None, inhalt=None)
 
 
 @bearbeiten
-def angebot_speichern(con, e, werte, name, inhalt, fehler):
+def angebot_speichern(con, e, werte, name, inhalt, fehler, meldung):
     if not fehler and len(angebote_lesen(con, e["id"])) >= 20:
         fehler = "Mehr als 20 Angebote sind nicht möglich."
     if fehler:
         return angebote_seite(con, e, fehler, 400)
     nr = angebot_anlegen(con, e, werte.get("anbieter", ""), cent(werte.get("preis")), werte.get("lieferzeit", ""), name, inhalt)
+    if meldung:
+        return render_template("angebot.html", e=e, a=next(x for x in angebote_lesen(con, e["id"]) if x["id"] == nr), ziel=url_for("angebot", nr=e["id"], a_nr=nr), meldung=meldung, schritt=2)
     return redirect(url_for("angebot", nr=e["id"], a_nr=nr))
 
 
@@ -614,6 +663,8 @@ def angebot_datei(nr, a_nr):
 @app.post("/einkauf/<int:nr>/auswahl")
 @bearbeiten
 def auswahl(con, e):
+    if e["ki_werte"]:
+        return redirect(url_for("schritt_bedarf", nr=e["id"]))
     liste = angebote_lesen(con, e["id"])
     a = next((x for x in liste if str(x["id"]) == request.form.get("auswahl")), None)
     if not a or not all(x["geprueft"] for x in liste):
@@ -649,7 +700,7 @@ def grund_fehlt(grund):
 def schritt_begruendung(con, e):
     liste = angebote_lesen(con, e["id"])
     a = next((x for x in liste if x["id"] == e["auswahl"]), None)
-    if not a or not all(x["geprueft"] for x in liste) or ueber_grenze(e, a["preis"]):
+    if not a or not all(x["geprueft"] for x in liste) or ueber_grenze(e, a["preis"]) or e["ki_werte"]:
         return redirect(url_for("schritt_angebote", nr=e["id"]))
 
     def seite(grund, wechsel, ausland, fehler="", stand=200):
@@ -658,9 +709,9 @@ def schritt_begruendung(con, e):
     if request.method != "POST":
         return seite(e["begruendung"] or vorschlag(liste, a), e["wechsel"], e["ausland"])
     if request.form.get("fassung") != str(e["fassung"]):
-        return seite(vorschlag(liste, a), False, False, "Der Einkauf wurde inzwischen geändert. Bitte prüfen Sie Auswahl und Begründung noch einmal.", 409)
+        return seite(text("grund", 3000, True) or vorschlag(liste, a), False, False, "Der Einkauf wurde inzwischen geändert. Ihr Text ist noch da. Bitte prüfen Sie Auswahl und Begründung noch einmal.", 409)
     grund, wechsel, ausland = re.sub(OFFEN + r"(?=\S)|" + OFFEN + "$", OFFEN + " ", text("grund", 3000, True)), request.form.get("wechsel") == "1", request.form.get("ausland") == "1"
-    con.execute("UPDATE einkaeufe SET begruendung=?,wechsel=?,ausland=? WHERE id=?", (grund, wechsel, ausland, e["id"]))
+    con.execute("UPDATE einkaeufe SET begruendung=?,ki_text=0,wechsel=?,ausland=? WHERE id=?", (grund, wechsel, ausland, e["id"]))
     if grund_fehlt(grund):
         return seite(grund, wechsel, ausland, "Bitte ergänzen Sie, warum dieses Angebot ausgewählt wurde.", 400)
     if not (wechsel and ausland):
@@ -745,7 +796,7 @@ def schritt_vermerk(nr):
         if not e["fertig"]:
             return redirect(url_for("schritt_freigabe" if e["eingereicht"] else "schritt_begruendung", nr=nr))
         liste, historie = angebote_lesen(con, nr), verlauf(con, nr)
-    return render_template("vermerk.html", e=e, liste=liste, historie=historie, a=next(x for x in liste if x["id"] == e["auswahl"]), schritt=0 if e["nachgetragen"] else 4)
+    return render_template("vermerk.html", e=e, liste=liste, historie=historie, a=next(x for x in liste if x["id"] == e["auswahl"]), pruefen=nachtrag_pruefen(e["art"], e["auftrag_am"], e["wert"]) if e["nachgetragen"] else "", schritt=0 if e["nachgetragen"] else 4)
 
 
 @app.get("/einkauf/<int:nr>/vermerk.pdf")
@@ -768,8 +819,8 @@ def spiel_loeschen(con, spiel):
 
 # --- Verwaltung durch WP Workers: Gemeinden und Zugänge, keine Einkäufe --------
 
-def zugang_umschalten(con, nr):
-    con.execute("UPDATE nutzer SET aktiv=1-aktiv WHERE id=?", (nr,))
+def zugang_setzen(con, nr, aktiv):
+    con.execute("UPDATE nutzer SET aktiv=? WHERE id=?", (aktiv, nr))
     for tabelle in ("sitzungen", "zugaenge", "freischaltungen"):
         con.execute(f"DELETE FROM {tabelle} WHERE nutzer_id=?", (nr,))
     con.execute("DELETE FROM codes WHERE email=(SELECT email FROM nutzer WHERE id=?)", (nr,))
@@ -784,7 +835,7 @@ def verwaltung():
     with db() as con:
         if request.method == "POST":
             con.execute("BEGIN IMMEDIATE")
-            was, nr = request.form.get("was"), request.form.get("nr", type=int)
+            was, nr, rolle = request.form.get("was"), request.form.get("nr", type=int), request.form.get("rolle")
             if was in ("gemeinde", "nutzer"):
                 email, name = text("email", 200).lower(), text("name", 120)
                 gemeinde = text("gemeinde", 120)
@@ -798,11 +849,13 @@ def verwaltung():
                     if was == "gemeinde":
                         nr = con.execute("INSERT INTO gemeinden (name,test_bis,erstellt) VALUES (?,?,?)",
                                          (gemeinde, (date.today() + timedelta(days=92)).isoformat(), date.today().isoformat())).lastrowid
-                    con.execute("INSERT INTO nutzer (gemeinde_id,email,name,rolle) VALUES (?,?,?,?)", (nr, email, name, "leiten" if was == "gemeinde" else "bearbeiten"))
+                    con.execute("INSERT INTO nutzer (gemeinde_id,email,name,rolle) VALUES (?,?,?,?)", (nr, email, name, "leiten" if was == "gemeinde" else rolle if rolle in ROLLEN else "bearbeiten"))
             elif was == "bis" and re.fullmatch(r"\d{4}-\d\d-\d\d", request.form.get("bis", "")):
                 con.execute("UPDATE gemeinden SET test_bis=? WHERE id=?", (request.form["bis"], nr))
-            elif was == "aktiv" and nr != g.nutzer["id"]:
-                zugang_umschalten(con, nr)
+            elif was == "aktiv" and nr != g.nutzer["id"] and request.form.get("aktiv") in ("0", "1"):
+                zugang_setzen(con, nr, int(request.form["aktiv"]))
+            elif was == "rolle" and rolle in ROLLEN:
+                con.execute("UPDATE nutzer SET rolle=? WHERE id=? AND gemeinde_id IN (SELECT id FROM gemeinden WHERE spiel_von IS NULL)", (rolle, nr))
             if not fehler:
                 return redirect(url_for("verwaltung"))
         gemeinden = con.execute("SELECT m.*, (SELECT count(*) FROM einkaeufe WHERE gemeinde_id=m.id) AS zahl FROM gemeinden m WHERE spiel_von IS NULL ORDER BY name").fetchall()

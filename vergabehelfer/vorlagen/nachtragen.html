@@ -1,6 +1,6 @@
 {% extends "grund.html" %}{% block titel %}Auftrag nachtragen{% endblock %}{% block inhalt %}
 <h1>Erteilten Auftrag nachtragen</h1><p>Für Aufträge, die schon vergeben sind. Sie zählen in der Auswertung mit. Ein Vermerk entsteht dabei nicht.</p>
-<form method="post" class="stapel schmal"><label>Was wurde gekauft?<textarea name="bedarf" rows="3" maxlength="1000" required>{{ werte.bedarf }}</textarea></label>
+<form method="post" class="stapel schmal"><input type="hidden" name="einmal" value="{{ werte.einmal }}"><label>Was wurde gekauft?<textarea name="bedarf" rows="3" maxlength="1000" required>{{ werte.bedarf }}</textarea></label>
 <label>Auftragnehmer<input name="anbieter" maxlength="150" required value="{{ werte.anbieter }}"></label>
 <label class="kurz">Preis ohne Umsatzsteuer, in Euro<input name="wert" inputmode="decimal" required value="{{ werte.roh or werte.wert|eingabe }}"></label>
 <label class="kurz">Auftrag erteilt am<input type="date" name="auftrag_am" required value="{{ werte.auftrag_am }}"></label>

@@ -1,5 +1,6 @@
 {% extends "grund.html" %}{% block titel %}Angebote{% endblock %}{% block inhalt %}
 <h1>{{ 'Welches Angebot passt?' if liste else 'Welche Angebote liegen vor?' }}</h1>
+{% include "kurz.html" %}
 {% if liste %}<form method="post" action="{{ url_for('auswahl',nr=e.id) }}" class="stapel"><ul class="liste">{% for a in liste %}<li>
 {% if a.geprueft %}<label><input type="radio" name="auswahl" value="{{ a.id }}" {{ 'checked' if e.auswahl==a.id }} required>{{ a.anbieter }}</label><span>{{ a.preis|euro }}{{ ' (niedrigster Preis)' if a.preis==min and liste|length>1 }}</span><span>{{ a.lieferzeit or 'Lieferzeit offen' }}</span><a href="{{ url_for('angebot',nr=e.id,a_nr=a.id) }}" aria-label="{{ a.anbieter }} ändern">Ändern</a>
 {% else %}<span class="weit">{{ a.anbieter or a.dateiname or 'Neues Angebot' }}</span><a class="knopf zweit" href="{{ url_for('angebot',nr=e.id,a_nr=a.id) }}">Angaben prüfen</a>{% endif %}</li>{% endfor %}</ul>

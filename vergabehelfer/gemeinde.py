@@ -41,14 +41,14 @@ def ausgeben(nr, ziel):
                     z.writestr(blatt, e["vermerk"])
                 einkaeufe.append({"nummer": e["id"], "bedarf": e["bedarf"], "art": e["art"], "schaetzwert_netto_euro": euro(e["wert"]), "begruendung": e["begruendung"],
                                   "wechsel_bestaetigt": bool(e["wechsel"]), "ausland_bestaetigt": bool(e["ausland"]), "angelegt_von": namen.get(e["von"]),
-                                  "angelegt_am": e["erstellt"], "warengruppe": e["warengruppe"], "nachgetragen": bool(e["nachgetragen"]), "auftrag_am": e["auftrag_am"],
+                                  "angelegt_am": e["erstellt"], "warengruppe": e["warengruppe"], "ki_angaben_unbestaetigt": bool(e["ki_werte"]), "nachgetragen": bool(e["nachgetragen"]), "auftrag_am": e["auftrag_am"],
                                   "eingereicht_am": e["eingereicht"], "eingereicht_von": namen.get(e["eingereicht_von"]), "freigegeben_von": namen.get(e["freigegeben_von"]), "hinweis": e["hinweis"], "vermerk_am": e["fertig"], "vermerk": blatt, "vermerk_pruefsumme_sha256": e["pruefsumme"], "angebote": angebote})
             protokoll = [{"zeit": p["zeit"], "person": namen.get(p["nutzer_id"]), "weg": p["weg"], "was": p["was"], "einkauf": p["einkauf_id"]}
                          for p in con.execute("SELECT * FROM protokoll WHERE gemeinde_id=? ORDER BY id", (nr,))]
             z.writestr("daten.json", json.dumps({
                 "gemeinde": m["name"], "angelegt_am": m["erstellt"], "test_bis": m["test_bis"], "ausgegeben_am": date.today().isoformat(),
                 "personen": [{"name": p["name"], "email": p["email"], "zugang_aktiv": bool(p["aktiv"]), "aufgabe": h.ROLLEN.get(p["rolle"])} for p in personen], "einkaeufe": einkaeufe,
-                "freigabe_ab_netto_euro": euro(m["freigabe_ab"]), "mindest_angebote": m["mindest_angebote"], "eigene_ki_erlaubt": bool(m["ki_extern"]), "protokoll": protokoll}, ensure_ascii=False, indent=2))
+                "freigabe_ab_netto_euro": euro(m["freigabe_ab"]), "mindest_angebote": m["mindest_angebote"], "eigene_ki_erlaubt": bool(m["ki_extern"]), "assistent_eingeschaltet": bool(m["assistent"]), "protokoll": protokoll}, ensure_ascii=False, indent=2))
 
 
 def loeschen(nr, name):

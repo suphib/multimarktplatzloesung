@@ -1,0 +1,1 @@
+<p class="klein umbruch">Bedarf: {{ e.bedarf|truncate(160) }}<br>{{ arten[e.art][0] }}, geschätzt {{ e.wert|euro }} ohne Umsatzsteuer. <a href="{{ url_for('schritt_bedarf',nr=e.id) }}">Ändern</a></p>

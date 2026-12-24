@@ -75,6 +75,8 @@ def naechster(e, angebote):
         return "Eine zweite Person muss im Vergabehelfer freigeben."
     if h.ueber_grenze(e):
         return "Der Wert liegt über der Grenze für den Direktauftrag. Die Vergabestelle einbeziehen."
+    if e["ki_werte"]:
+        return "Ein Mensch muss Bedarf, Art und Wert im Vergabehelfer bestätigen."
     if not angebote:
         return "Angebote hinzufügen."
     if not all(a["geprueft"] for a in angebote):
@@ -86,13 +88,18 @@ def einkauf_lesen(con, nummer):
     e = offen_lesen(con, nummer)
     angebote = h.angebote_lesen(con, nummer)
     return {"nummer": nummer, "bedarf": e["bedarf"], "art": ARTEN[e["art"]][0], "warengruppe": gruppenname(e["warengruppe"]), "geschaetzter_wert_netto_euro": betrag(e["wert"]),
-            "stand": h.stand_von(e), "hinweis_aus_der_freigabe": e["hinweis"], "begruendung": e["begruendung"], "ausgewaehltes_angebot": e["auswahl"],
+            "stand": h.stand_von(e), "bedarf_art_wert_von_mensch_bestaetigt": not e["ki_werte"], "hinweis_aus_der_freigabe": e["hinweis"], "begruendung": e["begruendung"], "ausgewaehltes_angebot": e["auswahl"],
             "angebote": [{"nummer": a["id"], "anbieter": a["anbieter"], "preis_netto_euro": betrag(a["preis"]), "lieferzeit": a["lieferzeit"], "von_mensch_geprueft": bool(a["geprueft"])} for a in angebote],
             "naechster_schritt": naechster(e, angebote), "adresse": f"{h.HERKUNFT}/einkauf/{nummer}/{'vermerk' if e['fertig'] else 'angebote'}"}
 
 
 def auswertung_lesen(con, jahr=None):
     return auswertung.daten(con, jahr or date.today().year, betrag)
+
+
+def text_schuetzen(e):
+    if e["begruendung"] and not e["ki_text"]:
+        raise Abgelehnt("Zu diesem Einkauf hat ein Mensch schon eine Begründung geschrieben. Sie ginge dabei verloren. Bitte im Vergabehelfer selbst ändern.")
 
 
 def wertgrenzen_lesen(con):
@@ -109,6 +116,8 @@ def einkauf_anlegen(con, bedarf, wert_euro, art="leistung", warengruppe=""):
 
 def einkauf_aendern(con, nummer, bedarf=None, wert_euro=None, art=None, warengruppe=None):
     e = entwurf(con, nummer)
+    if (bedarf, wert_euro, art) != (None, None, None):
+        text_schuetzen(e)
     h.einkauf_aendern(con, e, {"bedarf": e["bedarf"] if bedarf is None else bedarf_text(bedarf), "art": art or e["art"], "wert": e["wert"] if wert_euro is None else euro_zu_cent(wert_euro),
                                "warengruppe": e["warengruppe"] if warengruppe is None else warengruppe})
     return einkauf_lesen(con, nummer)
@@ -121,6 +130,7 @@ def angebot_eintragen(con, nummer, anbieter, preis_netto_euro, lieferzeit=""):
         raise Abgelehnt("Der Anbieter fehlt.")
     if len(h.angebote_lesen(con, nummer)) >= 20:
         raise Abgelehnt("Mehr als 20 Angebote sind nicht möglich.")
+    text_schuetzen(e)
     h.angebot_anlegen(con, e, anbieter, euro_zu_cent(preis_netto_euro), h.sauber(lieferzeit, 80))
     return einkauf_lesen(con, nummer)
 
@@ -134,8 +144,11 @@ def begruendung_vorbereiten(con, nummer, angebot, begruendung):
         raise Abgelehnt("Zuerst muss ein Mensch alle Angebote im Vergabehelfer bestätigen.")
     if h.ueber_grenze(e, a["preis"]):
         raise Abgelehnt("Der Preis liegt über der Grenze für den Direktauftrag. Bitte die Vergabestelle einbeziehen.")
+    if e["ki_werte"]:
+        raise Abgelehnt("Zuerst muss ein Mensch Bedarf, Art und Wert im Vergabehelfer bestätigen.")
+    text_schuetzen(e)
     h.geaendert(con, nummer)
-    con.execute("UPDATE einkaeufe SET auswahl=?,begruendung=? WHERE id=?", (angebot, h.sauber(begruendung, 3000, True), nummer))
+    con.execute("UPDATE einkaeufe SET auswahl=?,begruendung=?,ki_text=1 WHERE id=?", (angebot, h.sauber(begruendung, 3000, True), nummer))
     h.protokoll(con, "Auswahl und Begründung vorbereitet", nummer)
     return einkauf_lesen(con, nummer)
 
@@ -161,7 +174,7 @@ WERKZEUGE = {
     "wertgrenzen_lesen": (wertgrenzen_lesen, False, "Wertgrenzen lesen", "Geltende Grenzen für Direktaufträge in Bayern, Freigaberegeln der Gemeinde und Liste der Warengruppen.", {}, []),
     "einkauf_anlegen": (einkauf_anlegen, True, "Einkauf anlegen", "Neuen Einkauf als Entwurf anlegen. Fehlt der geschätzte Wert, zuerst nachfragen.",
                         {"bedarf": text_feld(1000, "Was gebraucht wird, sachlich und ohne Produktnamen, wenn möglich"), "wert_euro": WERT, "art": ART, "warengruppe": GRUPPE}, ["bedarf", "wert_euro"]),
-    "einkauf_aendern": (einkauf_aendern, True, "Einkauf ändern", "Bedarf, Wert, Art oder Warengruppe eines Entwurfs ändern. Eine vorhandene Begründung wird dabei geleert.",
+    "einkauf_aendern": (einkauf_aendern, True, "Einkauf ändern", "Bedarf, Wert, Art oder Warengruppe eines Entwurfs ändern. Ein Mensch bestätigt die Angaben danach im Vergabehelfer. Eine von der KI vorbereitete Begründung wird dabei geleert.",
                         {"nummer": NUMMER, "bedarf": text_feld(1000, "Neuer Text"), "wert_euro": WERT, "art": ART, "warengruppe": GRUPPE}, ["nummer"]),
     "angebot_eintragen": (angebot_eintragen, True, "Angebot eintragen", "Ein vorliegendes Angebot eintragen. Ein Mensch bestätigt die Angaben danach im Vergabehelfer.",
                           {"nummer": NUMMER, "anbieter": text_feld(150, "Name des Unternehmens"), "preis_netto_euro": {"type": "number", "description": "Gesamtpreis ohne Umsatzsteuer in Euro"},
@@ -170,6 +183,10 @@ WERKZEUGE = {
                                 {"nummer": NUMMER, "angebot": {"type": "integer", "minimum": 1, "description": "Nummer des Angebots"}, "begruendung": text_feld(3000, "Sachliche Begründung der Auswahl")},
                                 ["nummer", "angebot", "begruendung"]),
 }
+
+
+# Diese beiden können einen vorhandenen Entwurf ersetzen.
+ERSETZT = {"einkauf_aendern", "begruendung_vorbereiten"}
 
 
 def schema(name):
@@ -198,4 +215,8 @@ def ausfuehren(name, werte):
     with h.db() as con:
         if schreibt:
             con.execute("BEGIN IMMEDIATE")
+        # Der Assistent läuft bis zu einer Minute: Eine Sperre oder neue Aufgabe gilt sofort.
+        for n in (g.nutzer, g.echt):
+            if not con.execute("SELECT 1 FROM nutzer WHERE id=? AND aktiv=1 AND rolle=?", (n["id"], n["rolle"])).fetchone():
+                raise Abgelehnt("Der Zugang wurde inzwischen geändert.")
         return funktion(con, **werte)

@@ -6,7 +6,7 @@ from datetime import date
 from flask import Response, g, render_template, request
 
 import helfer as h
-from regeln import ARTEN, GRUNDLAGE, euro, grenze
+from regeln import ARTEN, GRUNDLAGE, euro, grenze, nachtrag_pruefen
 from warengruppen import name as gruppenname
 
 
@@ -54,9 +54,10 @@ def auswertung_seite():
     jahr = jahr_wahl()
     with h.db() as con:
         liste = lesen(con, jahr)
+        historie = h.aenderungen(con) if g.nutzer["rolle"] != "bearbeiten" else []
         jahre = [int(z[0]) for z in con.execute("SELECT DISTINCT substr(coalesce(auftrag_am,fertig),1,4) FROM einkaeufe WHERE gemeinde_id=? AND fertig IS NOT NULL ORDER BY 1 DESC", (g.nutzer["gemeinde_id"],))]
     return render_template("auswertung.html", jahr=jahr, jahre=jahre, anzahl=len(liste), summe=sum(z["preis"] for z in liste), gruppen_summe=summen(liste, lambda z: gruppenname(z["warengruppe"])),
-                           anbieter=summen(liste, lambda z: z["anbieter"])[:10], buendel=buendeln(liste))
+                           anbieter=summen(liste, lambda z: z["anbieter"])[:10], buendel=buendeln(liste), historie=historie)
 
 
 def zelle(wert):
@@ -72,8 +73,9 @@ def auswertung_csv():
     with h.db() as con:
         liste = lesen(con, jahr)
     w = csv.writer(ziel, delimiter=";", lineterminator="\r\n")
-    w.writerow(["Nummer", "Datum", "Bedarf", "Art", "Warengruppe", "Auftragnehmer", "Preis ohne USt. in Euro", "Angebote", "Bearbeitet von", "Freigegeben von", "Nachgetragen", "Verfahrensart", "Grund für die Verfahrenswahl"])
+    w.writerow(["Nummer", "Datum", "Bedarf", "Art", "Warengruppe", "Auftragnehmer", "Preis ohne USt. in Euro", "Angebote", "Angelegt von", "Freigegeben von", "Nachgetragen", "Verfahrensart", "Grund für die Verfahrenswahl"])
     for z in liste:
+        offen = nachtrag_pruefen(z["art"], z["tag"], z["preis"]) if z["nachgetragen"] else ""
         w.writerow([z["id"], h.datum(z["tag"]), zelle(z["bedarf"]), ARTEN[z["art"]][0], gruppenname(z["warengruppe"]), zelle(z["anbieter"]), f"{z['preis'] // 100},{z['preis'] % 100:02d}",
-                    "" if z["nachgetragen"] else z["angebote"], zelle(z["person"]), zelle(z["freigabe"]), "ja" if z["nachgetragen"] else "nein", "Direktauftrag", f"Wert bis {euro(ARTEN[z['art']][1])} ohne USt., {GRUNDLAGE}"])
+                    "" if z["nachgetragen"] else z["angebote"], zelle(z["person"]), zelle(z["freigabe"]), "ja" if z["nachgetragen"] else "nein", "Bitte prüfen" if offen else "Direktauftrag", offen or f"Wert bis {euro(ARTEN[z['art']][1])} ohne USt., {GRUNDLAGE}"])
     return Response("\ufeff" + ziel.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="Direktauftraege-{jahr}.csv"'})

@@ -56,6 +56,7 @@ def faelle():
         dict(bedarf="Verlängerung der Softwarepflege für das Einwohnermeldewesen", wert=620000, gruppe="72", uebung="Nur ein Anbieter kommt infrage. Weil weniger als drei Angebote vorliegen, geht der Einkauf zur Freigabe.",
              angebote=[("Kommunalsoftware Beispiel", 615050, "ab 1. Januar", 1)], wahl=0),
         dict(bedarf="Bücher & Medien für die Bücherei, Sachgebiet „Natur <heimisch>“", wert=45000, gruppe="22", uebung="Ganz am Anfang: Es liegt noch kein Angebot vor. Tragen Sie zwei von Hand ein.", angebote=[]),
+        dict(bedarf="Drei Laubbläser mit Akku für den Bauhof", wert=210000, gruppe="16", uebung="Eine KI hat diesen Einkauf aus einem Satz vorbereitet. Weiter geht es erst, wenn Sie Bedarf, Art und Wert geprüft haben.", angebote=[], ki=1),
         *[dict(bedarf=f"{n} Tablets für die Grundschule, {teil}. Lieferung", wert=3600000, gruppe="30", uebung="Dreimal einzeln gekauft, zusammen 108.000 €. In der Auswertung erscheint dazu ein Hinweis.",
                angebote=[("Schulgeräte Beispiel", 3600000, "2 Wochen", 1), ("IT-Haus Muster", 3710000, "1 Woche", 1), ("Technik Probe", 3695000, "3 Wochen", 1)], wahl=0, fertig=tage,
                grund="Es wurden 3 Angebote verglichen. Schulgeräte Beispiel hat mit 36.000 € den niedrigsten Preis angeboten.") for n, teil, tage in ((80, 1, 150), (80, 2, 90), (80, 3, 30))],
@@ -82,17 +83,17 @@ def anlegen(con, nutzer_id):
     wer = {k: con.execute("INSERT INTO nutzer (gemeinde_id,email,name,rolle) VALUES (?,?,?,?)", (m, f"{k}-{secrets.token_hex(8)}@spielwiese.invalid", name, rolle)).lastrowid for k, (name, rolle, _) in h.SPIEL_PERSONEN.items()}
     anna, karl = wer["anna"], wer["karl"]
 
-    def notiz(nr, person, was, zeit):
-        con.execute("INSERT INTO protokoll (gemeinde_id,nutzer_id,einkauf_id,was,zeit) VALUES (?,?,?,?,?)", (m, person, nr, was, zeit))
+    def notiz(nr, person, was, zeit, weg=""):
+        con.execute("INSERT INTO protokoll (gemeinde_id,nutzer_id,einkauf_id,was,zeit,weg) VALUES (?,?,?,?,?,?)", (m, person, nr, was, zeit, weg))
 
     # Rückwärts, damit die Übersicht (neueste zuerst) mit dem ersten Beispiel beginnt.
     for f in reversed(faelle()):
         ab = f.get("fertig", f.get("nachtrag"))
         zeit = (datetime.combine(tag_vor(ab), datetime.min.time()).replace(hour=10) if ab is not None else datetime.now() - timedelta(minutes=5)).isoformat(timespec="seconds")
         art = f.get("art", "leistung")
-        nr = con.execute("INSERT INTO einkaeufe (gemeinde_id,bedarf,art,wert,warengruppe,uebung,begruendung,hinweis,von,erstellt) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                         (m, f["bedarf"], art, f["wert"], f["gruppe"], f["uebung"], f.get("grund", ""), f.get("hinweis", ""), anna, zeit)).lastrowid
-        notiz(nr, anna, "Einkauf angelegt", zeit)
+        nr = con.execute("INSERT INTO einkaeufe (gemeinde_id,bedarf,art,wert,warengruppe,uebung,begruendung,hinweis,von,erstellt,ki_werte) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                         (m, f["bedarf"], art, f["wert"], f["gruppe"], f["uebung"], f.get("grund", ""), f.get("hinweis", ""), anna, zeit, f.get("ki", 0))).lastrowid
+        notiz(nr, anna, "Einkauf angelegt", zeit, "KI-Assistent" if f.get("ki") else "")
         nummern = [con.execute("INSERT INTO angebote (einkauf_id,anbieter,preis,lieferzeit,geprueft,dateiname,datei) VALUES (?,?,?,?,?,?,?)",
                                (nr, *a, *(("Angebot-Streusalz.pdf", beispiel_pdf()) if f.get("pdf") == i else (None, None)))).lastrowid for i, a in enumerate(f["angebote"])]
         if "wahl" not in f:

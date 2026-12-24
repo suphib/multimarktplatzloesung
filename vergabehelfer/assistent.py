@@ -31,7 +31,7 @@ def beantworten(frage, weg):
         for runde in range(RUNDEN):
             n, verbraucht = ki.gespraech(weg, nachrichten, angebot, ende - time.monotonic(), runde < RUNDEN - 1)
             tokens += verbraucht
-            rufe = n.get("tool_calls") or []
+            rufe = (n.get("tool_calls") or [])[:8]
             if not rufe:
                 return h.sauber(n.get("content") or "", 4000, True), beruehrt
             nachrichten.append({"role": "assistant", "content": n.get("content"), "tool_calls": rufe})
@@ -57,7 +57,7 @@ def beantworten(frage, weg):
 @h.angemeldet
 def assistent():
     frage = h.text("frage", 1500, True)
-    if len(frage) < 3 or not g.offen:
+    if len(frage) < 3 or not g.offen or not g.echt["assistent"]:
         return redirect(url_for("uebersicht"))
     weg = h.ki_an()
     if not weg:
