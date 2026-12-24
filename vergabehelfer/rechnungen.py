@@ -161,7 +161,7 @@ def vergleich(con, e, a, r):
     zuviel = max(0, (r["steuer"] or 0) - (netto * 19 + 50) // 100 - 5)
     if not (r["bestaetigt"] or r["eingereicht"]):
         mehr += zuviel
-    return {"frueher": frueher, "gesamt": gesamt, "mehr": mehr, "weniger": max(0, a["preis"] - gesamt), "steuer": round(a["preis"] * satz) if satz is not None else None,
+    return {"frueher": frueher, "gesamt": gesamt, "mehr": mehr, "weniger": max(0, a["preis"] - gesamt), "steuer": round(a["preis"] * min(satz, 0.19)) if satz is not None else None,
             "wert": gesamt + zuviel, "ueber_grenze": gesamt + zuviel > grenze(e["art"]) and mehr > 0, "satz": satz}
 
 
