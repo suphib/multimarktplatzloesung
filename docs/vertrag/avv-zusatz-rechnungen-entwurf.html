@@ -1,0 +1,52 @@
+<!doctype html><html lang="de"><meta charset=utf-8><title>Zusatz Rechnungen, Kasse und Verträge – Vergabehelfer</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;700&amp;display=swap">
+<style>
+body{margin:0;background:#fff}
+a{color:#0b5c56}a:hover{color:#083f3b}
+h1{margin:0;font-size:36px;line-height:1.15;color:#0b5c56;text-wrap:balance}
+h2{margin:18px 0 0;font-size:21px;line-height:1.25;color:#0b5c56}
+p{margin:0;text-wrap:pretty}
+table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.45}
+th{text-align:left;padding:8px 14px 8px 0;border-bottom:2px solid #0b5c56}
+td{vertical-align:top;padding:9px 14px 9px 0;border-bottom:1px solid #aebbb8}
+td:first-child{width:27%;font-weight:600}
+@page{size:A4;margin:20mm 19mm 20mm;@bottom-left{content:"Zusatz zur Auftragsverarbeitung, Entwurf vom 24.12.2026";font:9pt Arial;color:#4d5c59}@bottom-right{content:"Seite " counter(page) " von " counter(pages);font:9pt Arial;color:#4d5c59}}
+body>div{font-size:11pt!important;line-height:1.5!important}
+p{margin:0 0 9px;orphans:3;widows:3}h2{margin:20px 0 9px;break-after:avoid}h1{margin-bottom:10px}
+table{margin:0 0 12px;font-size:10.5pt}tr,.ganz{break-inside:avoid}.neu{break-before:page;margin-top:0}
+body>div>div{margin-bottom:14px}
+</style>
+
+<div style=" background: #fff; color: #16211f; font: 16px/1.55 'Libre Franklin', Arial, sans-serif">
+<h1>Zusatz zur Auftragsverarbeitung: Rechnungen, Kasse und Verträge</h1>
+<p>Ergänzung zur Vereinbarung zur Auftragsverarbeitung für den Vergabehelfer, Fassung 2026-12</p>
+<h2>Vertragsparteien</h2>
+<p><strong>Gemeinde</strong> (Verantwortlicher)</p>
+<div style="display: flex; flex-wrap: wrap; gap: 18px 32px"><div style="flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px"><div style="height: 30px; border-bottom: 1px solid #16211f"></div><div style="font-size: 13px; color: #4d5c59">Name der Gemeinde</div></div><div style="flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px"><div style="height: 30px; border-bottom: 1px solid #16211f"></div><div style="font-size: 13px; color: #4d5c59">Anschrift</div></div></div>
+<div style="display: flex; flex-wrap: wrap; gap: 18px 32px"><div style="flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px"><div style="height: 30px; border-bottom: 1px solid #16211f"></div><div style="font-size: 13px; color: #4d5c59">vertreten durch (Name, Amt)</div></div><div style="flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px"><div style="height: 30px; border-bottom: 1px solid #16211f"></div><div style="font-size: 13px; color: #4d5c59">Ansprechpartner für Weisungen (Name, E-Mail)</div></div></div>
+<p><strong>WP Workers GmbH</strong> (Auftragsverarbeiter), Eichendorffstr. 13, 82223 Eichenau, vertreten durch den Geschäftsführer Suphi Basdemir, Amtsgericht München, HRB&nbsp;269498. Weisungen und Fragen: anfrage@procurement-ai.de</p>
+<h2>1. Worum es geht</h2>
+<p>(1) Die Gemeinde möchte im Vergabehelfer zusätzlich Rechnungen prüfen, sie an die Kasse übergeben, Zahlungen abgleichen und laufende Verträge im Blick behalten. Dieser Zusatz regelt die Daten, die dafür dazukommen.</p>
+<p>(2) WP Workers schaltet diese Bereiche erst frei, wenn beide Seiten unterschrieben haben. Die Vereinbarung zur Auftragsverarbeitung gilt unverändert weiter, auch für diese Daten.</p>
+<h2>2. Welche Daten dazukommen</h2>
+<table><thead><tr><th>Bereich</th><th>Daten</th><th>Personen</th></tr></thead><tbody><tr><td>Rechnungen</td><td>Rechnungsdatei mit allen Angaben darin, auch Bankverbindung und Ansprechpartner. Einzeln gespeichert: Anbieter, Nummer, Datum, Fälligkeit, Beträge, Prüfung, Begründung und Freigabe</td><td>Anbieter, auch Einzelunternehmen, und Beschäftigte der Gemeinde</td></tr><tr><td>Kasse</td><td>Übergabelisten, Rückgaben mit Grund, Tag und Betrag der Zahlung</td><td>Anbieter und Beschäftigte der Gemeinde</td></tr><tr><td>Kontoauszug</td><td>Name, Verwendungszweck, Betrag und Buchungstag von Ausgängen, die zu einer Rechnung passen könnten</td><td>Zahlungsempfänger, im Einzelfall auch Privatpersonen</td></tr><tr><td>Verträge</td><td>Titel, Vertragspartner, Laufzeit, Kündigungsfrist, Kosten und auf Wunsch die Vertragsdatei</td><td>Vertragspartner und ihre Ansprechpartner</td></tr></tbody></table>
+<h2>3. Kontoauszüge</h2>
+<p>(1) Der Vergabehelfer hat keinen Zugang zu einem Bankkonto und überweist nichts. Eine Person der Gemeinde lädt den Kontoauszug als Datei hoch.</p>
+<p>(2) Das Programm liest die Datei einmal, vergleicht die Ausgänge mit offenen Rechnungen und speichert die Datei nicht. Gespeichert werden nur Ausgänge, die zu einer Rechnung passen könnten, sowie Datum und Zahl der gelesenen Buchungen. Eingänge und alle anderen Buchungen speichert es nicht.</p>
+<p>(3) Hat eine Person eine Buchung zugeordnet oder verworfen, löscht das Programm Name und Verwendungszweck. Es bleibt eine Prüfsumme, damit dieselbe Buchung nicht noch einmal erscheint. Was offen bleibt, löscht das Programm beim nächsten Einlesen, sobald der alte Auszug mehr als 60 Tage zurückliegt.</p>
+<p>(4) Die Gemeinde lädt möglichst nur Auszüge von Konten hoch, über die sie ihre Einkäufe bezahlt. Konten mit Sozialleistungen oder Gehältern sind dafür nicht vorgesehen.</p>
+<h2>4. KI bei Rechnungen</h2>
+<p>(1) E-Rechnungen liest das Programm ohne KI. Bei anderen PDF-Rechnungen kann eine Person beim Hochladen auswählen, dass die Angaben automatisch ausgelesen werden. Dann geht der Text der Rechnung an den Dienst Azure OpenAI von Microsoft und wird innerhalb der EU verarbeitet. Ohne diese Auswahl geschieht das nicht.</p>
+<p>(2) Ein Mensch prüft und bestätigt jeden Wert. Die KI bestätigt keine Rechnung, gibt nichts frei und übergibt nichts an die Kasse.</p>
+<p>(3) Kontoauszüge und Verträge gehen an keine KI. Der Assistent und verbundene KI-Programme können Rechnungen, Kontoauszüge und Verträge nicht abrufen.</p>
+<h2>5. Zusätzliche Schutzmaßnahmen</h2>
+<table><thead><tr><th>Bereich</th><th>Maßnahme</th></tr></thead><tbody><tr><td>Zweite Person</td><td>Gibt es eine Rechnungsnummer oder Datei schon, braucht die Rechnung eine Begründung und die Freigabe einer zweiten Person. Bei einem Mehrpreis gilt das ab dem Betrag, den die Gemeinde als Freigaberegel festlegt.</td></tr><tr><td>Nachvollziehbarkeit</td><td>Der Verlauf hält fest, wer eine Rechnung geprüft, freigegeben, übergeben oder zurückgeholt hat.</td></tr><tr><td>Trennung</td><td>Jede Gemeinde sieht nur ihre eigenen Rechnungen, Buchungen und Verträge.</td></tr></tbody></table>
+<h2>6. Dienstleister</h2>
+<p>Es kommt kein neuer Dienstleister dazu. Für Microsoft (Azure OpenAI) erweitert sich die Aufgabe um das Auslesen von Rechnungen nach Ziffer 4 Absatz 1.</p>
+<h2>7. Ende</h2>
+<p>(1) Die Gemeinde kann diese Bereiche jederzeit per E-Mail wieder sperren lassen. Die Vereinbarung zur Auftragsverarbeitung bleibt davon unberührt.</p>
+<p>(2) Rückgabe und Löschung richten sich nach Ziffer 12 der Vereinbarung. Zur Herausgabe gehören dann auch die Rechnungen, Übergabelisten, offenen Buchungen und Verträge. Das Programm ersetzt nicht die Aufbewahrung der Belege in der Kasse der Gemeinde.</p>
+<h2>Unterschriften</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 32px 48px"><div style="flex: 1 1 260px; display: flex; flex-direction: column; gap: 22px"><strong>Für die Gemeinde</strong><div style="flex: none; display: flex; flex-direction: column; gap: 6px"><div style="height: 30px; border-bottom: 1px solid #16211f"></div><div style="font-size: 13px; color: #4d5c59">Ort, Datum</div></div><div style="flex: none; display: flex; flex-direction: column; gap: 6px"><div style="height: 52px; border-bottom: 1px solid #16211f"></div><div style="font-size: 13px; color: #4d5c59">Unterschrift, Name, Amt</div></div></div><div style="flex: 1 1 260px; display: flex; flex-direction: column; gap: 22px"><strong>Für die WP Workers GmbH</strong><div style="flex: none; display: flex; flex-direction: column; gap: 6px"><div style="height: 30px; border-bottom: 1px solid #16211f"></div><div style="font-size: 13px; color: #4d5c59">Ort, Datum</div></div><div style="flex: none; display: flex; flex-direction: column; gap: 6px"><div style="height: 52px; border-bottom: 1px solid #16211f"></div><div style="font-size: 13px; color: #4d5c59">Unterschrift, Suphi Basdemir, Geschäftsführer</div></div></div></div>
+</section><p><span style="font-size: 13px; color: #4d5c59">Entwurf vom 24.12.2026, noch nicht zur Unterschrift</span></p>
+</div>
