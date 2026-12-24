@@ -26,3 +26,10 @@ Leistungsbeschreibung, Bestellschreiben, Verträge und Fristen, Rechnung (PDF, X
 ## Vor dem Bau zu klären
 - Vereinbarung zur Auftragsverarbeitung ergänzen (Rechnungen, Kontoauszüge, KI-Anbindung). Entwurf an Suphi, neue Freigabe nötig.
 - Anmeldung mit echt zugestelltem Code noch nicht erprobt.
+
+## Stand 24.12.2026, morgens
+
+- Entwurf „Neue Website“ (Startseite, KI verbinden, Ratgeber), Logo A/B/C und Spielwiese im Design-Artifact; wartet auf Suphis Ja. Website-Texte zu Freigabe, Assistent, MCP und Spielwiese erst mit der jeweiligen Funktion live nehmen.
+- Serverstandort: .135 und .100 liegen laut Messung (0,9 ms zum Netzknoten egh = Eygelshoven, 7 bis 9 ms nach Frankfurt) sehr wahrscheinlich in den Niederlanden, kein ISO-Nachweis gefunden. Website auf „EU“ berichtigt (Image 20261224-2, 30 Tests). Der AVV nennt noch „Deutschland“ (Anlage 1 und 2): vor der ersten Unterschrift berichtigen, mit Suphis Ja. Mailentwurf an 24fire liegt.
+- KI in der Testphase über das Abo, nur für Testgemeinden mit erfundenen Daten; Sperre: echte Gemeinde nur über Azure EU.
+- Stufe 1: Python-Module geschrieben (Branch `ausbau-stufe-1`), Vorlagen, Tests, Prüfung und Spielwiese offen.
