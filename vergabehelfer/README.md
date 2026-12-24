@@ -16,6 +16,10 @@ Helfer (`helfer.py`), `procurement-ai.de` die Website (`website.py`).
   Mit der ersten echten Gemeinde automatisch Azure in der EU. Ohne Anmeldung der Brücke gibt es im Testbetrieb keine KI, nie still Azure.
   Einmalige Anmeldung durch Suphi: `docker exec -it vergabehelfer-abo codex login --device-auth`. Keine Anmeldedatei von woanders kopieren.
 - Assistent: je Gemeinde unter „Einstellungen“ einschalten, Voreinstellung aus. Werbetexte dazu auf der Website erst mit `WEB_ASSISTENT=1`.
+- Nach dem Vermerk: Anfrage und Bestellung (`bestellung.py`, `briefe.py`) hat jede Gemeinde. Rechnungen (`rechnungen.py`, `erechnung.py`), Kasse und
+  Kontoauszug (`kasse.py`) und Verträge (`vertraege.py`) sind gesperrt, bis der Betreiber sie unter „Gemeinden“ freischaltet. Voraussetzung ist die ergänzte
+  Vereinbarung zur Auftragsverarbeitung. In der Spielwiese sind sie immer offen.
+- Der Vergabehelfer verschickt keine Schreiben, überweist nichts und hat keinen Bankzugang. Kontoauszüge kommen als Datei (CAMT.053), gespeichert werden nur Buchungen zu offenen Rechnungen.
 - Was eine KI einträgt (Bedarf, Art, Wert, Angebote), gilt erst nach Bestätigung durch einen Menschen. Freigeben, abschließen und löschen kann sie nicht.
 - Eigene KI-Programme (MCP): `https://app.procurement-ai.de/mcp`, Voreinstellung gesperrt.
 - Anfragen der Website: Formulardienst (Repo wp-workers), Benachrichtigung an anfrage@procurement-ai.de.

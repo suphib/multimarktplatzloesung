@@ -41,3 +41,11 @@ Leistungsbeschreibung, Bestellschreiben, Verträge und Fristen, Rechnung (PDF, X
 - Assistent wartet auf die einmalige Anmeldung der Abo-Brücke durch Suphi, danach testen und `WEB_ASSISTENT=1` setzen. Azure-Weg des Assistenten vor der ersten echten Gemeinde einmal prüfen.
 - AVV (EU statt Deutschland) und Nutzungsbedingungen für den Test: Entwürfe bei Suphi zum Lesen, noch nicht verwenden.
 - Stufe 2: Entwurf liegt im Design-Artifact auf der Seite „Stufe 2“ (Anfrage, Bestellung, Rechnung prüfen, Kasse und Zahlungen, Vertrag, Bestellschreiben). Wartet auf Suphis Ja, noch nichts gebaut.
+
+## Stand 24.12.2026, vormittags: Stufe 2 gebaut, noch nicht live
+
+- Freigabe Suphi: „los, A und B ja“. Zweig `ausbau-stufe-2`: Anfrage, Bestellung, Rechnung prüfen, Kasse und Kontoauszug, Verträge.
+- Rechnungen, Kasse und Verträge sind je Gemeinde gesperrt, bis die Vereinbarung zur Auftragsverarbeitung ergänzt ist (Suphis Ja nötig). Anfrage und Bestellung hat jede Gemeinde.
+- Klickprobe mit erfundenen Daten an Rechner und Handybreite bestanden. Umstellung und Rückweg an einer Wegwerf-Kopie der Datenbank geprobt.
+- Nicht im Browser geprüft: die einzelnen Rollen und die Freischaltung durch den Betreiber (nur Tests).
+- Offen vor dem Ausrollen: unabhängige Prüfung, danach voller Testlauf im Container.
