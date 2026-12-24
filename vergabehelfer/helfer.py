@@ -143,7 +143,7 @@ def start():
 
 
 GEHEIM = start()
-VERSION = hashlib.sha256(b"".join((Path(__file__).parent / "static" / n).read_bytes() for n in ("stil.css", "bedarf.js", "anfrage.js"))).hexdigest()[:10]
+VERSION = hashlib.sha256(b"".join((Path(__file__).parent / "static" / n).read_bytes() for n in ("stil.css", "web.css", "bedarf.js", "anfrage.js"))).hexdigest()[:10]
 
 
 def digest(wert):
@@ -283,7 +283,9 @@ def nachher(antwort):
     antwort.headers.update({
         "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'" + g.get("formziel", "") + "; base-uri 'none'; frame-ancestors 'none'",
         "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "X-Robots-Tag": "noindex, nofollow"})
-    if request.endpoint != "static":
+    if request.endpoint == "static" and "v" in request.args and antwort.status_code in (200, 304):
+        antwort.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif request.endpoint != "static":
         antwort.headers["Cache-Control"] = "no-store"
     return antwort
 

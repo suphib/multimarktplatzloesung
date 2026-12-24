@@ -1,7 +1,9 @@
-@font-face{font-family:"Libre Franklin";src:url(libre-franklin.woff2) format("woff2");font-weight:400 700;font-display:swap}
+@font-face{font-family:"Libre Franklin";src:url(libre-franklin.woff2?v=1) format("woff2");font-weight:400 700;font-display:swap}
 *{box-sizing:border-box;min-width:0}
-html{scroll-behavior:smooth}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+/* Balken immer zeigen, sonst rückt die Seite beim Wechsel zwischen kurzen und langen Seiten zur Seite */
+html{scroll-behavior:smooth;overflow-y:scroll}
+@view-transition{navigation:auto}::view-transition-group(*){animation-duration:.12s}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}@view-transition{navigation:none}}
 body{margin:0;background:#fff;color:#16211f;font:17px/1.55 "Libre Franklin",Arial,sans-serif;overflow-wrap:break-word}
 a{color:#0b5c56}a:hover{color:#083f3b}
 :focus-visible{outline:3px solid #f0a81c;outline-offset:2px}
@@ -70,3 +72,9 @@ textarea{resize:vertical}
 .tabelle{width:100%;border-collapse:collapse}.tabelle th,.tabelle td{text-align:left;vertical-align:top;padding:12px 10px 12px 0;border-bottom:1px solid #cfd8d6}.tabelle thead th{font-size:15px;color:#4d5c59}
 .hinweis summary{cursor:pointer;padding:10px 0;color:#0b5c56;font-weight:600}.hinweis details[open]>*+*{margin-top:12px}
 @media(max-width:480px){.tabelle{font-size:15px}.tabelle th,.tabelle td{padding-right:6px}}.tabelle td{overflow-wrap:anywhere}
+/* Fuß und Sprungmarke für Website und App */
+.sprung{position:absolute;left:-9999px}.sprung:focus{left:12px;top:12px;z-index:9;background:#fff;padding:12px}
+.fuss{background:#16211f;color:#fff;padding-block:52px;font-size:16px}.fuss a{color:#fff}.fuss .innen{display:flex;flex-wrap:wrap;gap:32px 48px}.fuss nav{flex:1 1 170px;display:flex;flex-direction:column}.fuss nav a{padding:8px 0;text-decoration:none}.fuss nav a:hover{text-decoration:underline}.fuss .absender{flex:2 1 260px;display:flex;flex-direction:column;gap:14px;align-items:flex-start}
+.fuss .marke{text-decoration:none;font-size:22px;min-height:44px}
+.voll{min-height:100vh;display:flex;flex-direction:column}.voll>main{flex:1 0 auto}
+@media print{.fuss{display:none}}

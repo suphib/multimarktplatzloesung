@@ -55,7 +55,9 @@ def nachher(antwort):
     antwort.headers.update({
         "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; connect-src https://termine.wp-workers.de; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
         "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin"})
-    if request.endpoint != "static":
+    if request.endpoint == "static" and "v" in request.args and antwort.status_code in (200, 304):
+        antwort.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif request.endpoint != "static":
         antwort.headers["Cache-Control"] = "public, max-age=300" if antwort.status_code == 200 else "no-store"
     return antwort
 
