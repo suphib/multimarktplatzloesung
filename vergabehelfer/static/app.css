@@ -29,7 +29,7 @@
 .app .uebung{border:1px solid #ecd59b}.app .gut{border:1px solid #a9d2ca}.app .fehler{border:1px solid #e7b3a5}
 .app section>.hinweis{border:0;border-top:1px solid #e1e8e7;border-radius:0;padding:20px 0 0}.app .balken,.app .balken::-webkit-progress-bar{background:#e3f1ee}
 .app .liste{border:0}.app .werk>.liste{padding-block:8px}.app .liste li{padding:12px 0;border-color:#e1e8e7}.app .liste li:first-child{border-top:0}.app .liste a.weit{text-underline-offset:3px}
-.app .tabelle td,.app .tabelle th{border-color:#e1e8e7}
+.app .tabelle td,.app .tabelle th{border-color:#e1e8e7}.app .tabelle td{overflow-wrap:normal}.app .tabelle .bruch{overflow-wrap:anywhere}.app .tabelle td,.app .tabelle thead th{text-align:right;font-variant-numeric:tabular-nums}.app .tabelle tr>:last-child{padding-right:0}
 /* Kennzahlen */
 .lage{display:grid;grid-template-columns:repeat(4,1fr);background:#fff;border:1px solid #d3dddb;border-radius:10px;overflow:hidden}
 .lage a,.lage div{padding:16px 22px 18px;color:#16211f;text-decoration:none;display:flex;flex-direction:column;gap:2px;border-left:1px solid #e1e8e7}.lage>:first-child{border-left:0}
@@ -37,7 +37,7 @@
 /* Liste der Einkäufe */
 .filter{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between}
 .reiter{display:flex;flex-wrap:wrap;gap:4px}.reiter a{min-height:40px;display:flex;align-items:center;padding:6px 14px;border-radius:7px;color:#34433f;text-decoration:none;font-weight:600}.reiter a:hover{background:#eef3f2}.reiter a[aria-current]{background:#0b5c56;color:#fff}
-.suche{display:flex;gap:8px;flex:0 1 320px}.suche input{min-height:40px}.app .suche .knopf{flex:none;min-height:40px;padding:6px 16px}
+.suche{display:flex;gap:8px;flex:0 1 380px}.suche input{min-height:40px}.app .suche .knopf{flex:none;min-height:40px;padding:6px 16px}
 .einkaeufe{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .einkaeufe th{text-align:left;font-size:14px;font-weight:600;color:#4d5c59;padding:8px 14px 8px 0;border-bottom:1px solid #b9c6c3;white-space:nowrap}
 .einkaeufe td{padding:13px 14px 13px 0;border-bottom:1px solid #e1e8e7;vertical-align:top}.einkaeufe tr:last-child td{border-bottom:0}
@@ -64,5 +64,6 @@ input[type=file]::file-selector-button{font:600 15px/1.3 "Libre Franklin",Arial,
 @media(max-width:700px){.lage{grid-template-columns:1fr 1fr}.lage a,.lage div{padding:12px 16px}.lage>:nth-child(3){border-left:0}.lage>:nth-child(n+3){border-top:1px solid #e1e8e7}.lage strong{font-size:23px}
 .app .werk{padding-block:20px 36px;gap:16px}.app .werk>section:not(.hinweis,.uebung,.gut,.offen),.app .werk>form.stapel:not(.hinweis),.app .zwei>section,.app .zwei>form,.app .hinweis{padding:18px 16px}
 .einkaeufe thead{display:none}.einkaeufe tr{display:flex;flex-wrap:wrap;gap:4px 16px;padding:12px 0;border-bottom:1px solid #e1e8e7;align-items:center}.einkaeufe tr:last-child{border-bottom:0}.einkaeufe td{border:0;padding:0}.einkaeufe td:first-child{width:100%}.einkaeufe .stand-zelle{margin-left:auto}.suche{flex:1 1 100%}.reiter{flex-wrap:nowrap;overflow-x:auto;max-width:100%}.reiter a{white-space:nowrap}
-.weg li:not(:has([aria-current])) b{display:none}.weg b{font-weight:600}.app .liste span{flex-basis:auto}}
+.weg li:not(:has([aria-current])) b{display:none}.weg{scrollbar-width:none}.weg li{flex:none}.weg a,.weg span.ort{gap:7px;padding-right:11px}.weg i{width:25px;height:25px;font-size:13px}
+.app .spiel{gap:6px 10px}.app .spiel .reihe{gap:6px}.app .spiel #als{display:none}.app .spiel button{padding:6px 9px;font-size:14px}.app .spiel button.raus{margin-left:0}.weg b{font-weight:600}.app .liste span{flex-basis:auto}}
 @media print{.rahmen,.vorgang,.spiel,.unten{display:none}.app{display:block;background:#fff}}

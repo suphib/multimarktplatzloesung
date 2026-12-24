@@ -2,8 +2,8 @@
 *{box-sizing:border-box;min-width:0}
 /* Balken immer zeigen, sonst rückt die Seite beim Wechsel zwischen kurzen und langen Seiten zur Seite */
 html{scroll-behavior:smooth;overflow-y:scroll}
-@view-transition{navigation:auto}::view-transition-group(*){animation-duration:.12s}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}@view-transition{navigation:none}}
+
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 body{margin:0;background:#fff;color:#16211f;font:17px/1.55 "Libre Franklin",Arial,sans-serif;overflow-wrap:break-word}
 a{color:#0b5c56}a:hover{color:#083f3b}
 :focus-visible{outline:3px solid #f0a81c;outline-offset:2px}

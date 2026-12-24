@@ -717,16 +717,25 @@ def test_spielwiese_ganzer_weg():
     a.post("/spielwiese", was="start")
     start = a.get("/").text
     assert "Wartet auf Sie" in start and "Miete von drei Kopierern" in start and "Winterreifen" in start
-    offen = sql("SELECT id,einkauf_id FROM rechnungen WHERE bestaetigt IS NULL")[0]
+    reifen, container, boden = (sql("SELECT r.id,r.einkauf_id FROM rechnungen r JOIN einkaeufe e ON e.id=r.einkauf_id WHERE r.bestaetigt IS NULL AND e.bedarf LIKE ?", w)[0] for w in ("Winterreifen%", "Vier Rollcontainer%", "Neuer Bodenbelag%"))
+    offen = reifen
     assert "130,00\u00a0€ mehr als bestellt" in a.get(f"/rechnung/{offen[0]}").text
     tun(a, offen[0], "klaeren")
     neue = neu(a, offen[1], a.get(f"/spielwiese/rechnung/{offen[1]}.pdf").data, ersetzt=offen[0])
     assert "Stimmt mit der Bestellung überein" in a.get(f"/rechnung/{neue}").text and tun(a, neue, "bestaetigen", ware="1").status_code == 302
+    # Schlussrechnung: Abschlag abziehen, dann stimmt sie. Sammelrechnung: Anna begründet, Karl gibt frei.
+    assert "Enthält diese Rechnung die früheren?" in a.get(f"/rechnung/{boden[0]}").text and tun(a, boden[0], "abziehen").status_code == 302 and "Stimmt mit der Bestellung überein" in a.get(f"/rechnung/{boden[0]}").text
+    assert "Diese Nummer gibt es schon" in a.get(f"/rechnung/{container[0]}").text
+    tun(a, container[0], "bestaetigen", ware="1", gleiche="sammel", gleich_grund="Stühle und Container kamen zusammen")
+    a.post("/spielwiese", was="karl")
+    assert tun(a, container[0], "freigeben").status_code == 302 and sql("SELECT bestaetigt IS NOT NULL FROM rechnungen WHERE id=?", container[0])[0][0]
+    a.post("/spielwiese", was="anna")
+    tun(a, container[0], "aufheben")
     assert a.post("/kasse/uebergabe", stand=stand(a)).status_code == 302
     assert auszug(a, a.get("/spielwiese/kontoauszug.xml").data).status_code == 302
     assert "2 passen zu offenen Rechnungen, 1 ist unklar" in a.get("/kasse").text
     a.post("/spielwiese", was="neu")
-    assert sql("SELECT count(*) FROM rechnungen")[0][0] == 2 and not sql("SELECT 1 FROM uebergaben")
+    assert sql("SELECT count(*) FROM rechnungen")[0][0] == 5 and not sql("SELECT 1 FROM uebergaben")
     a.post("/spielwiese", was="raus")
     assert a.get(f"/spielwiese/rechnung/{offen[1]}.pdf").status_code == 404 and a.get("/spielwiese/kontoauszug.xml").status_code == 404
 
