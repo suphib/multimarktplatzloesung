@@ -24,10 +24,17 @@ Entwurf: https://claude.ai/artifact/6NHe6PFHWJteBKZ2PQ1DgS (Bau erst nach Suphis
 ## Offen
 - Vereinbarung zur Auftragsverarbeitung: von Suphi am 23.12.2026 freigegeben, PDF in `docs/vertrag/`. Keine anwaltliche Prüfung. Versand und Unterschrift durch Suphi.
 - Sicherung zusätzlich auf einen zweiten Server: braucht einen neuen Zugangsschlüssel zwischen den Servern, dafür fehlt Suphis Ja.
-- Weiterleitung und Zertifikate für procurement-ai.de auf 194.117.224.100 abbauen (frühestens 24.12.2026, bis dahin für zwischengespeicherte DNS-Antworten). Danach DNS-Eintrag dlr-demo.wp-workers.de entfernen (Suphi).
+- DNS-Eintrag dlr-demo.wp-workers.de bei All-Inkl entfernen (Suphi).
+- Anmeldung mit echt zugestelltem Code noch nicht erprobt.
 
 ## Erledigt am 23.12.2026 abends
 - DNS: @, www, app zeigen auf 194.117.224.135 (TTL 7200), Zertifikat und Seiten dort geprüft.
 - dlr-demo.wp-workers.de abgeschaltet (Antwort 410), Auftrag Suphi. Die fünf Container `procurement-*` sind angehalten, nicht gelöscht; Volumes und Images bestehen.
 - Datenbankauszug und alte nginx-Datei: 194.117.224.100 `/opt/backups/procurement-20261223/vor-abschaltung`. Rückweg: Container starten, `dlr-demo.conf` zurücklegen, nginx neu laden.
 - Image 20261223-3 live: `gemeinde.py` gibt Daten einer Gemeinde als ZIP heraus und löscht sie vollständig (Vereinbarung Ziffer 12). Gelöschtes wird in der Datenbank überschrieben. 30/30 Tests; live nur Ausgabe und abgelehnte Löschung geprüft.
+
+## Erledigt am 24.12.2026 nachts
+- Erste nächtliche Sicherung gelaufen (02:25 UTC), Datei geöffnet und mit `integrity_check` geprüft.
+- Erneuerung des Zertifikats auf 194.117.224.135 im Probelauf erfolgreich (www, app und Hauptadresse).
+- Weiterleitung auf 194.117.224.100 abgebaut. Dateien, Kennwortdatei und Erneuerungsdateien liegen in `/opt/backups/procurement-20261223/weiterleitung-20261224`. CasaManager-Demo, termine, personal, fraglokal danach mit 200 geprüft.
+- Image 20261224-1 live: „1 Einkauf“ statt „1 Einkäufe“, „Speichern“ bündig, kein Umbruch vor dem Eurozeichen. 30/30 Tests; Darstellung danach nicht erneut am Bild geprüft.

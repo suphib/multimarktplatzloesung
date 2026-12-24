@@ -39,6 +39,7 @@ textarea{resize:vertical}
 .balken::-webkit-progress-bar{background:#fff;border-radius:7px}.balken::-webkit-progress-value{background:#0b5c56}.balken::-moz-progress-bar{background:#0b5c56}
 .stopp .balken::-webkit-progress-value{background:#a3341f}.stopp .balken::-moz-progress-bar{background:#a3341f}
 .kurz{max-width:260px}
+.reihe.unten{align-items:flex-end}
 .liste{list-style:none;margin:0;padding:0;border-bottom:1px solid #cfd8d6}
 .liste li{border-top:1px solid #cfd8d6;display:flex;flex-wrap:wrap;gap:4px 24px;align-items:center;padding:14px 12px}
 .liste li:has(input:checked){background:#e3f1ee}

@@ -8,7 +8,7 @@
       if (roh) { kasten.classList.remove('stopp'); titel.textContent = 'Ist ein direkter Kauf möglich?'; text.textContent = 'Bitte einen Betrag wie 7.800 eingeben.'; document.getElementById('balken').value = 0; }
       return;
     }
-    const grenze = art.selectedOptions[0].dataset.grenze / 100, ueber = n > grenze, euro = (x) => x.toLocaleString('de-DE') + ' €';
+    const grenze = art.selectedOptions[0].dataset.grenze / 100, ueber = n > grenze, euro = (x) => x.toLocaleString('de-DE') + '\u00a0€';
     kasten.classList.toggle('stopp', ueber);
     titel.textContent = ueber ? 'Direkter Kauf reicht hier nicht' : 'Direkter Kauf ist möglich';
     text.textContent = euro(n) + ' von ' + euro(grenze) + '. ' + (ueber ? 'Bitte die Vergabestelle einbeziehen.' : 'Wirtschaftlichkeit und Auswahl müssen Sie trotzdem festhalten, dabei hilft Ihnen der nächste Schritt.');
