@@ -1,0 +1,1 @@
+<label>Warengruppe, für die Auswertung (freiwillig)<select name="warengruppe"><option value="">Noch offen</option>{% for k,name in gruppen.items() %}<option value="{{ k }}" {{ 'selected' if werte.warengruppe==k }}>{{ name }}</option>{% endfor %}</select></label>

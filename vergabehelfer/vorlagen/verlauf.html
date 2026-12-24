@@ -1,0 +1,1 @@
+{% if historie %}<details><summary>Verlauf</summary><ul class="liste">{% for p in historie %}<li><span>{{ p.zeit|datum }}, {{ p.zeit[11:16] }} Uhr</span><span class="weit">{{ p.was }}</span><span>{{ p.name }}{{ ', ' ~ p.weg if p.weg }}</span></li>{% endfor %}</ul></details>{% endif %}

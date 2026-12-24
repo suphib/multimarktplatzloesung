@@ -3,7 +3,7 @@
 <label>In eigenen Worten<textarea name="bedarf" rows="4" maxlength="1000" required>{{ werte.bedarf }}</textarea></label>
 <label>Art<select name="art" id="art">{% for k,(name,g_) in arten.items() %}<option value="{{ k }}" data-grenze="{{ g_ }}" {{ 'selected' if werte.art==k }}>{{ name }}</option>{% endfor %}</select></label>
 <label class="kurz">Geschätzter Wert ohne Umsatzsteuer, in Euro<input name="wert" id="wert" inputmode="decimal" required value="{{ werte.roh or werte.wert|eingabe }}"></label>
-<div class="reihe"><button class="knopf">Weiter zu den Angeboten</button></div></form>
+{% include "gruppe.html" %}<div class="reihe"><button class="knopf">Weiter zu den Angeboten</button></div></form>
 <aside id="hinweis" class="hinweis {{ 'stopp' if ueber }}" aria-live="polite"><h2 id="h-titel">{{ 'Direkter Kauf reicht hier nicht' if ueber else 'Ist ein direkter Kauf möglich?' }}</h2>
 <p id="h-text">{{ 'Der Wert liegt über der Grenze. Bitte die Vergabestelle einbeziehen.' if ueber else 'Bayerische Gemeinden dürfen Waren und Dienstleistungen bis einschließlich 100.000 € direkt beauftragen, Bauleistungen bis 250.000 €.' }}</p>
 <progress class="balken" id="balken" max="100" value="0" aria-hidden="true"></progress><p class="klein">Werte ohne Umsatzsteuer, je Auftrag, {{ stand }}, befristet bis 31.12.2029. Einen Auftrag nicht aufteilen, um unter der Grenze zu bleiben.</p></aside></div>

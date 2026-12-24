@@ -1,0 +1,3 @@
+<dl class="daten"><dt>Bedarf</dt><dd class="umbruch">{{ e.bedarf }}</dd><dt>Geschätzter Wert</dt><dd>{{ e.wert|euro }} ohne Umsatzsteuer</dd><dt>Warengruppe</dt><dd>{{ e.warengruppe|warengruppe }}</dd></dl>
+{% if liste %}<h2>Angebote</h2><ul class="liste">{% for x in liste %}<li{% if x.id==e.auswahl %} class="gewaehlt"{% endif %}><span class="weit">{{ x.anbieter or 'Neues Angebot' }}{{ ' (ausgewählt)' if x.id==e.auswahl }}</span><span>{{ x.preis|euro or 'Preis offen' }}</span><span>{{ x.lieferzeit or 'Lieferzeit offen' }}</span>{% if x.dateiname %}<a href="{{ url_for('angebot_datei',nr=e.id,a_nr=x.id) }}">{{ x.dateiname }}</a>{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% if e.begruendung %}<h2>Begründung</h2><p class="umbruch schmal">{{ e.begruendung }}</p>{% endif %}

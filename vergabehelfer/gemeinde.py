@@ -59,6 +59,8 @@ def loeschen(nr, name):
             sys.exit("Der Name passt nicht zur Nummer. Es wurde nichts gelöscht.")
         if any(p["email"] in h.BETREIBER for p in con.execute("SELECT email FROM nutzer WHERE gemeinde_id=?", (nr,))):
             sys.exit("Hier ist ein Betreiber angemeldet. Es wurde nichts gelöscht.")
+        for (spiel,) in con.execute("SELECT id FROM gemeinden WHERE spiel_von IN (SELECT id FROM nutzer WHERE gemeinde_id=?)", (nr,)).fetchall():
+            h.spiel_loeschen(con, spiel)
         for tabelle in ("sitzungen", "zugaenge", "freischaltungen"):
             con.execute(f"DELETE FROM {tabelle} WHERE nutzer_id IN (SELECT id FROM nutzer WHERE gemeinde_id=?)", (nr,))
         for tabelle in ("protokoll", "ki_nutzung"):
@@ -79,7 +81,7 @@ if __name__ == "__main__":
     was, *rest = sys.argv[1:] or [""]
     if was == "liste" and not rest:
         with h.db() as con:
-            for m in con.execute("SELECT m.*, (SELECT count(*) FROM einkaeufe WHERE gemeinde_id=m.id) AS zahl FROM gemeinden m ORDER BY id"):
+            for m in con.execute("SELECT m.*, (SELECT count(*) FROM einkaeufe WHERE gemeinde_id=m.id) AS zahl FROM gemeinden m WHERE spiel_von IS NULL ORDER BY id"):
                 print(m["id"], m["name"], f"Test bis {m['test_bis']}", f"{m['zahl']} Einkäufe", sep=" | ")
     elif was == "ausgeben" and len(rest) == 1 and rest[0].isdigit() and not sys.stdout.isatty():
         ausgeben(int(rest[0]), sys.stdout.buffer)

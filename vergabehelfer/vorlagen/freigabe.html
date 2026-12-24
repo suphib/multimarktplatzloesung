@@ -1,0 +1,8 @@
+{% extends "grund.html" %}{% block titel %}Freigabe{% endblock %}{% block inhalt %}
+<h1>{{ 'Diesen Einkauf freigeben?' if darf else 'Wartet auf Freigabe' }}</h1><p>Eingereicht von {{ person }} am {{ e.eingereicht|datum }}. Gewählt: <strong>{{ a.anbieter }}</strong> für {{ a.preis|euro }} ohne Umsatzsteuer.</p>
+{% include "einblick.html" %}
+{% if darf %}<form method="post" class="stapel schmal"><input type="hidden" name="eingereicht" value="{{ e.eingereicht }}"><p class="klein">Mit der Freigabe entsteht der Vermerk. Danach lässt er sich nicht mehr ändern.</p><div><button class="knopf" name="was" value="freigeben">Freigeben</button></div>
+<label>Was fehlt noch? (nur, wenn Sie zurückgeben)<textarea name="hinweis" rows="3" maxlength="500"></textarea></label><div><button class="knopf zweit" name="was" value="zurueckgeben">Mit Hinweis zurückgeben</button></div></form>
+{% else %}<p class="hinweis schmal">{{ 'Eine andere Person muss freigeben, denn Sie haben den Einkauf angelegt oder eingereicht.' if eigen else 'Freigeben kann eine Person mit dieser Aufgabe.' }}{% if g.spiel %} Wechseln Sie dafür oben zu Karl.{% endif %}</p>
+{% if eigen %}<form method="post"><button class="text" name="was" value="zurueckziehen">Zurückziehen und weiter bearbeiten</button></form>{% endif %}{% endif %}
+{% include "verlauf.html" %}{% endblock %}

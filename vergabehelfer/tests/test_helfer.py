@@ -31,11 +31,12 @@ class Browser:
 @pytest.fixture(autouse=True)
 def leer(monkeypatch):
     with h.db() as con:
-        for t in ("angebote", "einkaeufe", "sitzungen", "codes", "zugriffe", "nutzer", "gemeinden"):
+        con.execute("UPDATE gemeinden SET spiel_von=NULL")
+        for t in ("angebote", "protokoll", "zugaenge", "freischaltungen", "ki_nutzung", "einkaeufe", "sitzungen", "codes", "zugriffe", "nutzer", "gemeinden"):
             con.execute(f"DELETE FROM {t}")
         for i, (name, mail) in enumerate((("A-Dorf", "a@example.org"), ("B-Dorf", "b@example.org"), ("Betreiber", "chef@example.org")), 1):
-            con.execute("INSERT INTO gemeinden VALUES (?,?,?,?)", (i, name, (date.today() + timedelta(days=5)).isoformat(), "2026-12-23"))
-            con.execute("INSERT INTO nutzer VALUES (?,?,?,?,1)", (i, i, mail, "Person " + name))
+            con.execute("INSERT INTO gemeinden (id,name,test_bis,erstellt) VALUES (?,?,?,?)", (i, name, (date.today() + timedelta(days=5)).isoformat(), "2026-12-23"))
+            con.execute("INSERT INTO nutzer (id,gemeinde_id,email,name,rolle) VALUES (?,?,?,?,'leiten')", (i, i, mail, "Person " + name))
     h.post = []
     monkeypatch.setattr(h, "mail_senden", lambda an, code: h.post.append((an, code)))
     monkeypatch.setattr(h.threading, "Thread", lambda target, args: type("T", (), {"start": lambda self: target(*args)})())
@@ -177,7 +178,8 @@ def test_pdf_hochladen(monkeypatch):
     b = rein("a@example.org")
     nr, _ = einkauf(b)
     ruf = []
-    monkeypatch.setattr(auslesen, "angebot", lambda x: ruf.append(1) or {"anbieter": "<b>Firma", "preis": "7560,00", "lieferzeit": "sofort"})
+    monkeypatch.setattr(h, "ki_an", lambda: "azure")
+    monkeypatch.setattr(auslesen, "angebot", lambda x, weg: ruf.append(1) or {"anbieter": "<b>Firma", "preis": "7560,00", "lieferzeit": "sofort"})
 
     def hoch(inhalt, **mehr):
         return b.c.post(f"/einkauf/{nr}/angebote", data={"datei": (io.BytesIO(inhalt), "../An\"gebot.pdf"), **mehr}, headers=KOPF, base_url="https://app.test")
@@ -201,7 +203,9 @@ def test_testzeit_vorbei():
     with h.db() as con:
         con.execute("UPDATE gemeinden SET test_bis='2026-01-01'")
     assert "beendet" in b.get("/").text and b.get("/einkauf/neu").location == "/"
-    assert b.post(f"/einkauf/{offen}/loeschen").location == "/"
+    assert b.post(f"/einkauf/{offen}/loeschen").location.endswith("/lesen")
+    seite = b.get(f"/einkauf/{offen}/lesen").text
+    assert "Schreibtische" in seite and "nicht ändern" in seite
     assert b.get(f"/einkauf/{nr}/vermerk.pdf").status_code == 200
 
 

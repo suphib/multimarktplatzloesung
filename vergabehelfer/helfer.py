@@ -23,6 +23,7 @@ from flask import Flask, abort, g, redirect, render_template, request, send_file
 from werkzeug.exceptions import NotFound
 
 import auslesen
+import ki
 import vermerk
 from regeln import ARTEN, STAND, grenze
 from warengruppen import GRUPPEN, name as gruppenname
@@ -65,12 +66,16 @@ CREATE INDEX IF NOT EXISTS zugriffe_zeit ON zugriffe(art, zeit);
 
 # Spalten, die nach dem ersten Betrieb dazukamen. Voreinstellung ist immer das bisherige Verhalten.
 SPALTEN = {
-    "gemeinden": {"freigabe_ab": "INTEGER", "mindest_angebote": "INTEGER NOT NULL DEFAULT 0", "ki_extern": "INTEGER NOT NULL DEFAULT 0"},
+    "gemeinden": {"freigabe_ab": "INTEGER", "mindest_angebote": "INTEGER NOT NULL DEFAULT 0", "ki_extern": "INTEGER NOT NULL DEFAULT 0",
+                  "spiel_von": "INTEGER REFERENCES nutzer(id)"},
+    "sitzungen": {"als": "INTEGER REFERENCES nutzer(id)"},
     "nutzer": {"rolle": "TEXT NOT NULL DEFAULT 'bearbeiten'"},
     "einkaeufe": {"warengruppe": "TEXT NOT NULL DEFAULT ''", "eingereicht": "TEXT", "eingereicht_von": "INTEGER REFERENCES nutzer(id)", "freigegeben_von": "INTEGER REFERENCES nutzer(id)",
-                  "hinweis": "TEXT NOT NULL DEFAULT ''", "nachgetragen": "INTEGER NOT NULL DEFAULT 0", "auftrag_am": "TEXT"},
+                  "hinweis": "TEXT NOT NULL DEFAULT ''", "nachgetragen": "INTEGER NOT NULL DEFAULT 0", "auftrag_am": "TEXT", "uebung": "TEXT NOT NULL DEFAULT ''"},
 }
 ROLLEN = {"bearbeiten": "Einkäufe bearbeiten", "freigeben": "Bearbeiten und freigeben", "leiten": "Freigeben, Regeln und Personen verwalten", "pruefen": "Nur lesen, für die Prüfung"}
+
+SPIEL_PERSONEN = {"anna": ("Anna Beispiel", "bearbeiten", "Anna, Bauamt"), "karl": ("Karl Muster", "leiten", "Karl, gibt frei"), "petra": ("Petra Probe", "pruefen", "Petra, prüft")}
 
 app = Flask(__name__, template_folder="vorlagen")
 app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024 + 65536
@@ -203,14 +208,14 @@ def mail_versuchen(an, code):
         app.logger.error("Anmeldecode nicht verschickt: %s", type(ausnahme).__name__)
 
 
-NUTZER = ("SELECT n.*, m.name AS gemeinde, m.test_bis, m.freigabe_ab, m.mindest_angebote, m.ki_extern FROM {} "
+NUTZER = ("SELECT n.*, m.name AS gemeinde, m.test_bis, m.freigabe_ab, m.mindest_angebote, m.ki_extern, m.spiel_von FROM {} "
           "JOIN nutzer n ON n.id=x.nutzer_id JOIN gemeinden m ON m.id=n.gemeinde_id WHERE n.aktiv=1 AND ")
 # Diese Wege nutzen Programme ohne Browser. Sie lesen kein Cookie und haben eine eigene Prüfung.
 OHNE_BROWSER = {"mcp_eingang", "oauth_token", "oauth_anmelden"}
 
 
 def rechte(nutzer, weg=""):
-    g.nutzer, g.weg = nutzer, weg
+    g.nutzer, g.weg, g.echt, g.spiel = nutzer, weg, nutzer, False
     rolle = nutzer["rolle"] if nutzer else ""
     g.betreiber = bool(nutzer) and nutzer["email"] in BETREIBER
     g.offen = bool(nutzer) and nutzer["test_bis"] >= date.today().isoformat()
@@ -239,7 +244,14 @@ def vorher():
     wert = request.cookies.get(COOKIE, "")
     if wert:
         with db() as con:
-            rechte(con.execute(NUTZER.format("sitzungen x") + "x.schluessel=? AND x.erstellt>?", (digest(wert), int(time.time()) - SITZUNG_TAGE * 86400)).fetchone())
+            echt = con.execute(NUTZER.format("sitzungen x") + "x.schluessel=? AND x.erstellt>?", (digest(wert), int(time.time()) - SITZUNG_TAGE * 86400)).fetchone()
+            rechte(echt)
+            if g.offen and request.endpoint not in ("oauth_authorize", "abmelden"):
+                # In der Spielwiese handelt eine erfundene Person. Sie muss zur Spielwiese genau dieser angemeldeten Person gehören.
+                rolle = con.execute(NUTZER.format("sitzungen s JOIN (SELECT id AS nutzer_id FROM nutzer) x ON x.nutzer_id=s.als") + "s.schluessel=? AND m.spiel_von=?", (digest(wert), echt["id"])).fetchone()
+                if rolle:
+                    rechte(rolle)
+                    g.echt, g.spiel = echt, True
 
 
 @app.after_request
@@ -272,7 +284,7 @@ def bearbeiten(f):
                 con.execute("BEGIN IMMEDIATE")
             e = einkauf_lesen(con, nr)
             if e["fertig"] or e["eingereicht"] or not g.schreiben:
-                return redirect(url_for(seite_von(e), nr=nr) if e["fertig"] or e["eingereicht"] else url_for("uebersicht"))
+                return redirect(url_for("lesen" if not (e["fertig"] or e["eingereicht"]) else seite_von(e), nr=nr))
             return f(con=con, e=e, **werte)
     return huelle
 
@@ -304,7 +316,7 @@ def ueber_grenze(e, preis=None):
 
 @app.context_processor
 def allgemein():
-    return {"version": VERSION, "seite_von": seite_von, "stand_von": stand_von, "gruppen": GRUPPEN, "rollen": ROLLEN}
+    return {"version": VERSION, "seite_von": seite_von, "stand_von": stand_von, "gruppen": GRUPPEN, "rollen": ROLLEN, "spiel_personen": SPIEL_PERSONEN}
 
 
 @app.get("/status")
@@ -331,7 +343,7 @@ def anmelden():
         con.execute("BEGIN IMMEDIATE")
         if zu_viele(con, "code-ip", absender_kennung(), 20) or zu_viele(con, "code", kennung, 5) or zu_viele(con, "code-tag", kennung, 12, 86400):
             return render_template("anmelden.html", fehler="Zu viele Codes angefordert. Bitte versuchen Sie es später erneut."), 429
-        senden = bool(con.execute("SELECT 1 FROM nutzer WHERE email=? AND aktiv=1", (email,)).fetchone())
+        senden = bool(con.execute("SELECT 1 FROM nutzer n JOIN gemeinden m ON m.id=n.gemeinde_id WHERE n.email=? AND n.aktiv=1 AND m.spiel_von IS NULL", (email,)).fetchone())
         if senden and zu_viele(con, "mail", "alle", MAILS_JE_TAG, 86400):
             app.logger.error("Tagesgrenze für Anmeldecodes erreicht")
             senden = False
@@ -358,7 +370,7 @@ def code_pruefen():
             wert = secrets.token_urlsafe(32)
             con.execute("DELETE FROM codes WHERE schluessel=?", (schluessel,))
             con.execute("DELETE FROM sitzungen WHERE erstellt<?", (jetzt - SITZUNG_TAGE * 86400,))
-            con.execute("INSERT INTO sitzungen VALUES (?,?,?)", (digest(wert), n["id"], jetzt))
+            con.execute("INSERT INTO sitzungen (schluessel,nutzer_id,erstellt) VALUES (?,?,?)", (digest(wert), n["id"], jetzt))
     if not n:
         return render_template("code.html", fehler="Der Code stimmt nicht oder ist abgelaufen."), 400
     weiter = request.cookies.get(COOKIE_WEITER, "")
@@ -385,13 +397,13 @@ def abmelden():
 def uebersicht():
     with db() as con:
         liste = einkaeufe_liste(con)
-        rest = ki_rest(con)
+        rest = ki_rest(con) if g.schreiben and ki.weg(con) else None
     wartet = [e for e in liste if e["eingereicht"] and not e["fertig"] and darf_freigeben(e)]
     return render_template("uebersicht.html", liste=liste, wartet=wartet, rest=rest)
 
 
 def einkaeufe_liste(con):
-    return con.execute("SELECT e.id,e.bedarf,e.art,e.wert,e.erstellt,e.fertig,e.eingereicht,e.eingereicht_von,e.von,e.hinweis,e.nachgetragen,e.auftrag_am,e.warengruppe,a.anbieter,a.preis "
+    return con.execute("SELECT e.id,e.bedarf,e.art,e.wert,e.erstellt,e.fertig,e.eingereicht,e.eingereicht_von,e.von,e.hinweis,e.nachgetragen,e.auftrag_am,e.warengruppe,e.uebung,a.anbieter,a.preis "
                        "FROM einkaeufe e LEFT JOIN angebote a ON a.id=e.auswahl WHERE e.gemeinde_id=? ORDER BY e.id DESC", (g.nutzer["gemeinde_id"],)).fetchall()
 
 
@@ -403,8 +415,13 @@ KI_JE_TAG_GESAMT = int(os.environ.get("KI_JE_TAG_GESAMT", "60"))
 
 def ki_rest(con):
     monat = date.today().isoformat()[:7]
-    genutzt = con.execute("SELECT coalesce(sum(anfragen),0) FROM ki_nutzung WHERE gemeinde_id=? AND tag LIKE ?", (g.nutzer["gemeinde_id"], monat + "%")).fetchone()[0]
+    genutzt = con.execute("SELECT coalesce(sum(anfragen),0) FROM ki_nutzung WHERE gemeinde_id=? AND tag LIKE ?", (g.echt["gemeinde_id"], monat + "%")).fetchone()[0]
     return max(0, KI_JE_MONAT - genutzt)
+
+
+def ki_an():
+    with db() as con:
+        return ki.weg(con)
 
 
 def ki_nehmen():
@@ -417,13 +434,13 @@ def ki_nehmen():
         if con.execute("SELECT coalesce(sum(anfragen),0) FROM ki_nutzung WHERE tag=?", (tag,)).fetchone()[0] >= KI_JE_TAG_GESAMT:
             app.logger.error("Tagesgrenze für KI-Anfragen erreicht")
             return "Die KI ist heute ausgelastet. Bitte versuchen Sie es morgen wieder oder arbeiten Sie ohne KI weiter."
-        con.execute("INSERT INTO ki_nutzung VALUES (?,?,1,0) ON CONFLICT (gemeinde_id,tag) DO UPDATE SET anfragen=anfragen+1", (g.nutzer["gemeinde_id"], tag))
+        con.execute("INSERT INTO ki_nutzung VALUES (?,?,1,0) ON CONFLICT (gemeinde_id,tag) DO UPDATE SET anfragen=anfragen+1", (g.echt["gemeinde_id"], tag))
     return ""
 
 
 def ki_tokens(zahl):
     with db() as con:
-        con.execute("UPDATE ki_nutzung SET tokens=tokens+? WHERE gemeinde_id=? AND tag=?", (zahl, g.nutzer["gemeinde_id"], date.today().isoformat()))
+        con.execute("UPDATE ki_nutzung SET tokens=tokens+? WHERE gemeinde_id=? AND tag=?", (zahl, g.echt["gemeinde_id"], date.today().isoformat()))
 
 
 def einkauf_anlegen(con, werte):
@@ -523,10 +540,20 @@ def nachtrag_loeschen(nr):
     return redirect(url_for("uebersicht"))
 
 
+@app.get("/einkauf/<int:nr>/lesen")
+@angemeldet
+def lesen(nr):
+    with db() as con:
+        e = einkauf_lesen(con, nr)
+        if e["fertig"] or e["eingereicht"] or g.schreiben:
+            return redirect(url_for(seite_von(e), nr=nr))
+        return render_template("lesen.html", e=e, liste=angebote_lesen(con, nr), historie=verlauf(con, nr))
+
+
 def angebote_seite(con, e, fehler="", stand=200):
     liste = angebote_lesen(con, e["id"])
     preise = [a["preis"] for a in liste if a["geprueft"]]
-    return render_template("angebote.html", e=e, liste=liste, min=min(preise, default=None), schritt=2, fehler=fehler), stand
+    return render_template("angebote.html", e=e, liste=liste, min=min(preise, default=None), ki_weg=ki.weg(con) if g.schreiben else "", schritt=2, fehler=fehler), stand
 
 
 @app.get("/einkauf/<int:nr>/angebote")
@@ -547,9 +574,9 @@ def angebot_neu(nr):
         name = re.sub(r"[^\w. ()-]", "_", re.sub(r"\.pdf$", "", datei.filename, flags=re.I))[-100:] + ".pdf"
         if len(inhalt) > 10 * 1024 * 1024 or not inhalt.startswith(b"%PDF-"):
             fehler = "Bitte laden Sie eine PDF-Datei mit höchstens 10 MB hoch."
-        elif g.schreiben and request.form.get("auslesen") == "1" and not ki_nehmen():
+        elif g.schreiben and request.form.get("auslesen") == "1" and ki_an() and not ki_nehmen():
             try:
-                werte = auslesen.angebot(inhalt)
+                werte = auslesen.angebot(inhalt, ki_an())
             except Exception as ausnahme:
                 app.logger.warning("Angebot nicht ausgelesen: %s", type(ausnahme).__name__)
     return angebot_speichern(nr=nr, werte=werte, name=name, inhalt=inhalt, fehler=fehler)
@@ -643,7 +670,7 @@ def schritt_begruendung(con, e):
         return redirect(url_for("schritt_angebote", nr=e["id"]))
 
     def seite(grund, wechsel, ausland, fehler="", stand=200):
-        return render_template("begruendung.html", e=e, a=a, grund=grund, wechsel=wechsel, ausland=ausland, schritt=3, fehler=fehler), stand
+        return render_template("begruendung.html", e=e, a=a, grund=grund, wechsel=wechsel, ausland=ausland, freigabe=freigabe_noetig(a, liste), schritt=3, fehler=fehler), stand
 
     if request.method != "POST":
         return seite(e["begruendung"] or vorschlag(liste, a), e["wechsel"], e["ausland"])
@@ -743,7 +770,17 @@ def schritt_vermerk(nr):
 def vermerk_pdf(nr):
     with db() as con:
         e = einkauf_lesen(con, nr)
-    return send_file(BytesIO(e["vermerk"]), mimetype="application/pdf", as_attachment=True, download_name=f"Vermerk-{nr}.pdf") if e["vermerk"] else abort(404)
+    return send_file(BytesIO(e["vermerk"]), mimetype="application/pdf", as_attachment=True, download_name=f"{'Uebung' if g.spiel else 'Vermerk'}-{nr}.pdf") if e["vermerk"] else abort(404)
+
+
+def spiel_loeschen(con, spiel):
+    """Eine Spielwiese samt erfundenen Personen entfernen. Echte Gemeinden trifft das nie."""
+    if not con.execute("SELECT 1 FROM gemeinden WHERE id=? AND spiel_von IS NOT NULL", (spiel,)).fetchone():
+        raise ValueError("Keine Spielwiese")
+    con.execute("UPDATE sitzungen SET als=NULL WHERE als IN (SELECT id FROM nutzer WHERE gemeinde_id=?)", (spiel,))
+    for tabelle in ("protokoll", "ki_nutzung", "einkaeufe", "nutzer"):
+        con.execute(f"DELETE FROM {tabelle} WHERE gemeinde_id=?", (spiel,))
+    con.execute("DELETE FROM gemeinden WHERE id=?", (spiel,))
 
 
 # --- Verwaltung durch WP Workers: Gemeinden und Zugänge, keine Einkäufe --------
@@ -785,7 +822,7 @@ def verwaltung():
                 zugang_umschalten(con, nr)
             if not fehler:
                 return redirect(url_for("verwaltung"))
-        gemeinden = con.execute("SELECT m.*, (SELECT count(*) FROM einkaeufe WHERE gemeinde_id=m.id) AS zahl FROM gemeinden m ORDER BY name").fetchall()
+        gemeinden = con.execute("SELECT m.*, (SELECT count(*) FROM einkaeufe WHERE gemeinde_id=m.id) AS zahl FROM gemeinden m WHERE spiel_von IS NULL ORDER BY name").fetchall()
         nutzer = con.execute("SELECT * FROM nutzer ORDER BY email").fetchall()
     return render_template("verwaltung.html", gemeinden=gemeinden, nutzer=nutzer, fehler=fehler), 400 if fehler else 200
 
@@ -799,9 +836,10 @@ def zahl_zu_gross(_):
 @app.errorhandler(403)
 @app.errorhandler(404)
 @app.errorhandler(413)
+@app.errorhandler(429)
 @app.errorhandler(500)
 def fehlerseite(ausnahme):
-    texte = {403: "Diese Anfrage wurde nicht angenommen. Bitte laden Sie die Seite neu.", 404: "Diese Seite gibt es nicht.", 413: "Die Datei ist zu groß. Möglich sind höchstens 10 MB."}
+    texte = {403: "Diese Anfrage wurde nicht angenommen. Bitte laden Sie die Seite neu.", 404: "Diese Seite gibt es nicht.", 429: "Das war sehr oft in kurzer Zeit. Bitte versuchen Sie es in einer Stunde wieder.", 413: "Die Datei ist zu groß. Möglich sind höchstens 10 MB."}
     if "nutzer" not in g:
         rechte(None)
     return render_template("fehler.html", text=texte.get(ausnahme.code, "Da ist etwas schiefgegangen. Bitte versuchen Sie es noch einmal.")), ausnahme.code

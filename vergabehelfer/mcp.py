@@ -228,6 +228,8 @@ def eingang():
 @h.app.route("/ki", methods=["GET", "POST"])
 @h.angemeldet
 def ki():
+    if g.spiel:
+        return render_template("ki.html", liste=[], adresse=ADRESSE)
     with h.db() as con:
         if request.method == "POST":
             z = con.execute("SELECT z.* FROM zugaenge z JOIN nutzer n ON n.id=z.nutzer_id WHERE z.id=? AND n.gemeinde_id=?", (request.form.get("nr", type=int), g.nutzer["gemeinde_id"])).fetchone()

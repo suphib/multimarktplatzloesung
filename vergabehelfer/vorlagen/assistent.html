@@ -1,0 +1,6 @@
+{% extends "grund.html" %}{% block titel %}Assistent{% endblock %}{% block inhalt %}
+<h1>Das habe ich vorbereitet</h1><p class="frage umbruch"><strong>Ihre Eingabe:</strong> {{ frage }}</p>
+{% if antwort %}<div class="hinweis schmal"><p class="umbruch">{{ antwort }}</p></div>{% endif %}
+{% if einkaeufe %}<ul class="liste">{% for e in einkaeufe %}<li><a class="weit" href="{{ url_for(seite_von(e),nr=e.id) }}">{{ e.bedarf|truncate(90) }}</a><span>{{ e.wert|euro }}</span><a class="knopf zweit" href="{{ url_for(seite_von(e),nr=e.id) }}">Prüfen</a></li>{% endfor %}</ul>{% endif %}
+<form method="post" class="stapel schmal"><label>Noch etwas?<textarea name="frage" rows="3" minlength="3" maxlength="1500" required>{{ frage if fehler and not einkaeufe }}</textarea></label><p class="klein">Jede Eingabe steht für sich. Nennen Sie bitte noch einmal, um welchen Einkauf es geht.{% if rest is not none %} Noch {{ rest }} Anfragen in diesem Monat.{% endif %}</p><div class="reihe"><button class="knopf">Vorbereiten lassen</button><a href="/">Zu allen Einkäufen</a></div></form>
+<p class="klein">Die Antwort stammt von einer KI und kann falsch sein. Bitte prüfen Sie alle Angaben.</p>{% endblock %}

@@ -1,0 +1,1 @@
+{% extends "grund.html" %}{% block titel %}Einkauf{% endblock %}{% block inhalt %}<h1>Einkauf {{ e.id }}</h1><p>Stand: {{ stand_von(e) }}. Sie können diesen Einkauf lesen, aber nicht ändern.</p>{% include "einblick.html" %}{% include "verlauf.html" %}<p><a href="/">Zu allen Einkäufen</a></p>{% endblock %}

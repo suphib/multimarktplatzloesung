@@ -6,6 +6,6 @@
 <div><button class="knopf">Weiter zur Begründung</button></div></form>{% endif %}
 <section class="hinweis"><h2>Angebot hinzufügen</h2>
 <form method="post" enctype="multipart/form-data" class="stapel"><label>PDF-Datei, höchstens 10 MB<input type="file" name="datei" accept="application/pdf" required></label>
-<label class="haken"><input type="checkbox" name="auslesen" value="1">Anbieter, Preis und Lieferzeit automatisch auslesen. Der Text wird dafür an einen KI-Dienst von Microsoft in der EU übertragen. Sie prüfen das Ergebnis.</label>
+{% if ki_weg %}<label class="haken"><input type="checkbox" name="auslesen" value="1">Anbieter, Preis und Lieferzeit automatisch auslesen. Der Text wird dafür an einen KI-Dienst {{ "von OpenAI übertragen. Testbetrieb: bitte nur erfundene Angebote" if ki_weg=="abo" else "von Microsoft in der EU übertragen" }}. Sie prüfen das Ergebnis.</label>{% endif %}{% if g.spiel %}<p>Zum Üben: <a href="{{ url_for('spiel_angebot') }}">Beispielangebot herunterladen</a></p>{% endif %}
 <div><button class="knopf zweit">PDF hochladen</button></div></form>
 <form method="post"><button class="text">Ohne Datei von Hand eintragen</button></form></section>{% endblock %}

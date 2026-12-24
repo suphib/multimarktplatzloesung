@@ -17,6 +17,8 @@ def einstellungen():
             person = con.execute("SELECT * FROM nutzer WHERE id=? AND gemeinde_id=?", (nr, eigene)).fetchone()
             if not g.offen:
                 fehler = "Der Test ist beendet. Einstellungen lassen sich nicht mehr ändern."
+            elif g.spiel and was != "regeln":
+                fehler = "In der Spielwiese lassen sich nur die Freigaberegeln ändern. Personen und KI-Programme verwalten Sie in Ihrer Gemeinde."
             elif was == "regeln":
                 roh, anzahl = h.text("freigabe_ab", 30), request.form.get("mindest_angebote", type=int)
                 ab = h.cent(roh)
