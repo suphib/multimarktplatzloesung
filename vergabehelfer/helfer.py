@@ -60,6 +60,25 @@ CREATE TABLE IF NOT EXISTS freischaltungen (code TEXT PRIMARY KEY, nutzer_id INT
   ziel TEXT NOT NULL, pruefwert TEXT NOT NULL, erstellt INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS ki_nutzung (gemeinde_id INTEGER NOT NULL REFERENCES gemeinden(id), tag TEXT NOT NULL, anfragen INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (gemeinde_id, tag));
+CREATE TABLE IF NOT EXISTS anfragen (einkauf_id INTEGER PRIMARY KEY REFERENCES einkaeufe(id) ON DELETE CASCADE, leistung TEXT NOT NULL, anforderungen TEXT NOT NULL DEFAULT '',
+  liefern_bis TEXT NOT NULL DEFAULT '', angebot_bis TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS bestellungen (einkauf_id INTEGER PRIMARY KEY REFERENCES einkaeufe(id) ON DELETE CASCADE, anschrift TEXT NOT NULL DEFAULT '', angebot_vom TEXT NOT NULL DEFAULT '',
+  liefern_bis TEXT NOT NULL DEFAULT '', lieferadresse TEXT NOT NULL DEFAULT '', rechnung_an TEXT NOT NULL DEFAULT '', bestellt TEXT, bestellt_von INTEGER, schreiben BLOB, pruefsumme TEXT);
+CREATE TABLE IF NOT EXISTS uebergaben (id INTEGER PRIMARY KEY AUTOINCREMENT, gemeinde_id INTEGER NOT NULL REFERENCES gemeinden(id) ON DELETE CASCADE, von INTEGER NOT NULL, erstellt TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS rechnungen (id INTEGER PRIMARY KEY AUTOINCREMENT, gemeinde_id INTEGER NOT NULL REFERENCES gemeinden(id) ON DELETE CASCADE,
+  einkauf_id INTEGER NOT NULL REFERENCES einkaeufe(id) ON DELETE CASCADE, anbieter TEXT NOT NULL DEFAULT '', nummer TEXT NOT NULL DEFAULT '', datum TEXT NOT NULL DEFAULT '', faellig TEXT NOT NULL DEFAULT '',
+  netto INTEGER, steuer INTEGER, zahlbetrag INTEGER, quelle TEXT NOT NULL DEFAULT '', geprueft INTEGER NOT NULL DEFAULT 0, dateiname TEXT NOT NULL, datei BLOB NOT NULL,
+  von INTEGER NOT NULL, erstellt TEXT NOT NULL, fassung INTEGER NOT NULL DEFAULT 0, angehalten INTEGER NOT NULL DEFAULT 0, ersetzt_durch INTEGER, mehr INTEGER NOT NULL DEFAULT 0,
+  begruendung TEXT NOT NULL DEFAULT '', hinweis TEXT NOT NULL DEFAULT '', eingereicht TEXT, eingereicht_von INTEGER, bestaetigt TEXT, bestaetigt_von INTEGER, freigegeben_von INTEGER,
+  uebergabe_id INTEGER REFERENCES uebergaben(id), bezahlt_am TEXT, bezahlt INTEGER);
+CREATE TABLE IF NOT EXISTS auszuege (id INTEGER PRIMARY KEY AUTOINCREMENT, gemeinde_id INTEGER NOT NULL REFERENCES gemeinden(id) ON DELETE CASCADE, tag TEXT NOT NULL, gelesen INTEGER NOT NULL,
+  passt INTEGER NOT NULL, unklar INTEGER NOT NULL, von INTEGER NOT NULL, erstellt TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS buchungen (id INTEGER PRIMARY KEY AUTOINCREMENT, gemeinde_id INTEGER NOT NULL REFERENCES gemeinden(id) ON DELETE CASCADE, auszug_id INTEGER NOT NULL REFERENCES auszuege(id) ON DELETE CASCADE,
+  kennung TEXT NOT NULL, tag TEXT NOT NULL, name TEXT NOT NULL, betrag INTEGER NOT NULL, rechnung_id INTEGER REFERENCES rechnungen(id) ON DELETE SET NULL, UNIQUE (gemeinde_id, kennung));
+CREATE TABLE IF NOT EXISTS vertraege (id INTEGER PRIMARY KEY AUTOINCREMENT, gemeinde_id INTEGER NOT NULL REFERENCES gemeinden(id) ON DELETE CASCADE, titel TEXT NOT NULL, partner TEXT NOT NULL,
+  laeuft_bis TEXT NOT NULL, frist INTEGER NOT NULL DEFAULT 0, verlaengert INTEGER NOT NULL DEFAULT 0, kosten INTEGER, dateiname TEXT, datei BLOB, von INTEGER NOT NULL, erstellt TEXT NOT NULL,
+  fassung INTEGER NOT NULL DEFAULT 0, gekuendigt TEXT, gekuendigt_zum TEXT, geprueft_bis TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS rechnungen_einkauf ON rechnungen(gemeinde_id, einkauf_id);
 CREATE INDEX IF NOT EXISTS protokoll_einkauf ON protokoll(gemeinde_id, einkauf_id);
 CREATE INDEX IF NOT EXISTS zugriffe_zeit ON zugriffe(art, zeit);
 """
@@ -68,6 +87,8 @@ CREATE INDEX IF NOT EXISTS zugriffe_zeit ON zugriffe(art, zeit);
 SPALTEN = {
     "gemeinden": {"freigabe_ab": "INTEGER", "mindest_angebote": "INTEGER NOT NULL DEFAULT 0", "ki_extern": "INTEGER NOT NULL DEFAULT 0",
                   "assistent": "INTEGER NOT NULL DEFAULT 0",
+                  # Rechnungen, Kontoauszüge und Verträge schaltet der Betreiber je Gemeinde frei, sobald die Vereinbarung zur Auftragsverarbeitung sie abdeckt.
+                  "erweitert": "INTEGER NOT NULL DEFAULT 0", "anschrift": "TEXT NOT NULL DEFAULT ''", "rechnung_an": "TEXT NOT NULL DEFAULT ''",
                   "spiel_von": "INTEGER REFERENCES nutzer(id)"},
     "sitzungen": {"als": "INTEGER REFERENCES nutzer(id)"},
     "nutzer": {"rolle": "TEXT NOT NULL DEFAULT 'bearbeiten'"},
@@ -141,6 +162,19 @@ def sauber(wert, laenge, mehrzeilig=False):
     return wert[:laenge]
 
 
+def dateiname(roh, endung):
+    return re.sub(r"[^\w. ()-]", "_", re.sub(r"\.\w{1,5}$", "", roh))[-100:] + endung
+
+
+def tag_feld(name):
+    """Datum aus einem Formular: leer, gültig oder None bei Unsinn."""
+    roh = request.form.get(name, "").strip()
+    try:
+        return date.fromisoformat(roh).isoformat() if roh else ""
+    except ValueError:
+        return None
+
+
 app.template_filter("euro")(euro)
 
 
@@ -195,7 +229,7 @@ def mail_versuchen(an, code):
         app.logger.error("Anmeldecode nicht verschickt: %s", type(ausnahme).__name__)
 
 
-NUTZER = ("SELECT n.*, m.name AS gemeinde, m.test_bis, m.freigabe_ab, m.mindest_angebote, m.ki_extern, m.assistent, m.spiel_von FROM {} "
+NUTZER = ("SELECT n.*, m.name AS gemeinde, m.test_bis, m.freigabe_ab, m.mindest_angebote, m.ki_extern, m.assistent, m.spiel_von, m.erweitert, m.anschrift, m.rechnung_an FROM {} "
           "JOIN nutzer n ON n.id=x.nutzer_id JOIN gemeinden m ON m.id=n.gemeinde_id WHERE n.aktiv=1 AND ")
 # Diese Wege nutzen Programme ohne Browser. Sie lesen kein Cookie und haben eine eigene Prüfung.
 OHNE_BROWSER = {"mcp_eingang", "oauth_token", "oauth_anmelden"}
@@ -209,6 +243,7 @@ def rechte(nutzer, weg=""):
     g.schreiben = g.offen and rolle != "pruefen"
     g.freigeben = g.offen and rolle in ("freigeben", "leiten")
     g.leiten = rolle == "leiten"
+    g.erweitert = bool(nutzer) and (nutzer["spiel_von"] is not None or bool(nutzer["erweitert"]))
 
 
 def protokoll(con, was, nr=None):
@@ -392,6 +427,10 @@ def abmelden():
 
 # --- Einkäufe ----------------------------------------------------------------
 
+# Andere Module melden hier an, was auf der Startseite steht: offene Aufgaben und der Stand nach dem Vermerk.
+AUFGABEN, STAENDE = [], []
+
+
 @app.get("/")
 @angemeldet
 def uebersicht():
@@ -399,8 +438,10 @@ def uebersicht():
         liste = einkaeufe_liste(con)
         ki_weg = ki.weg(con) if g.schreiben and g.echt["assistent"] else ""
         rest = ki_rest(con) if ki_weg else None
+        aufgaben = [a for quelle in AUFGABEN for a in quelle(con)] if g.schreiben else []
+        staende = {nr: s for quelle in STAENDE for nr, s in quelle(con).items()}
     wartet = [e for e in liste if e["eingereicht"] and not e["fertig"] and darf_freigeben(e)]
-    return render_template("uebersicht.html", liste=liste, wartet=wartet, rest=rest, ki_weg=ki_weg)
+    return render_template("uebersicht.html", liste=liste, wartet=wartet, rest=rest, ki_weg=ki_weg, aufgaben=aufgaben, staende=staende)
 
 
 def einkaeufe_liste(con):
@@ -560,6 +601,8 @@ def nachtrag_loeschen(nr):
         e = einkauf_lesen(con, nr)
         if not (e["nachgetragen"] and g.schreiben and (g.leiten or e["von"] == g.nutzer["id"])):
             abort(403)
+        if con.execute("SELECT 1 FROM rechnungen WHERE einkauf_id=?", (nr,)).fetchone():
+            return redirect(url_for("rechnungen_seite", nr=nr))
         con.execute("DELETE FROM einkaeufe WHERE id=?", (nr,))
         protokoll(con, "Nachgetragenen Auftrag gelöscht", nr)
     return redirect(url_for("uebersicht"))
@@ -597,7 +640,7 @@ def angebot_neu(nr):
     meldung = ""
     if datei and datei.filename:
         inhalt = datei.read()
-        name = re.sub(r"[^\w. ()-]", "_", re.sub(r"\.pdf$", "", datei.filename, flags=re.I))[-100:] + ".pdf"
+        name = dateiname(datei.filename, ".pdf")
         if len(inhalt) > 10 * 1024 * 1024 or not inhalt.startswith(b"%PDF-"):
             fehler = "Bitte laden Sie eine PDF-Datei mit höchstens 10 MB hoch."
         elif g.schreiben and request.form.get("auslesen") == "1" and ki_an():
@@ -852,6 +895,8 @@ def verwaltung():
                     con.execute("INSERT INTO nutzer (gemeinde_id,email,name,rolle) VALUES (?,?,?,?)", (nr, email, name, "leiten" if was == "gemeinde" else rolle if rolle in ROLLEN else "bearbeiten"))
             elif was == "bis" and re.fullmatch(r"\d{4}-\d\d-\d\d", request.form.get("bis", "")):
                 con.execute("UPDATE gemeinden SET test_bis=? WHERE id=?", (request.form["bis"], nr))
+            elif was == "erweitert" and request.form.get("an") in ("0", "1"):
+                con.execute("UPDATE gemeinden SET erweitert=? WHERE id=? AND spiel_von IS NULL", (int(request.form["an"]), nr))
             elif was == "aktiv" and nr != g.nutzer["id"] and request.form.get("aktiv") in ("0", "1"):
                 zugang_setzen(con, nr, int(request.form["aktiv"]))
             elif was == "rolle" and rolle in ROLLEN:

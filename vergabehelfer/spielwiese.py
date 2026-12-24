@@ -8,15 +8,21 @@ import secrets
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 from io import BytesIO
+from xml.sax.saxutils import escape
 
 from flask import abort, g, redirect, request, send_file, url_for
 from fpdf import FPDF
 
+import bestellung
+import briefe
 import helfer as h
+import kasse
 import vermerk
+import vertraege
 
 ORT = "Musterhausen (Spielwiese)"
 GRUND = "Ausschlaggebend war: "
+ANSCHRIFT = "Hauptstraße 1, 00000 Musterhausen"
 
 
 @lru_cache(maxsize=1)
@@ -33,6 +39,36 @@ def beispiel_pdf():
         pdf.set_font("LF", stil, groesse)
         pdf.multi_cell(0, 8, zeile, new_x="LMARGIN", new_y="NEXT")
     return bytes(pdf.output())
+
+
+def beispiel_rechnung(anbieter, nummer, netto, tag, faellig, bedarf, nr):
+    """E-Rechnung wie von einem Anbieter: PDF zum Ansehen, die Werte stecken als XML darin."""
+    steuer = round(netto * 0.19)
+    betrag = lambda c: f"{c // 100}.{c % 100:02d}"  # noqa: E731
+    xml = ('<?xml version="1.0" encoding="UTF-8"?><Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" '
+           f'xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"><cbc:ID>{escape(nummer)}</cbc:ID><cbc:IssueDate>{tag}</cbc:IssueDate><cbc:DueDate>{faellig}</cbc:DueDate>'
+           "<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode><cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode><cac:AccountingSupplierParty><cac:Party><cac:PartyLegalEntity>"
+           f"<cbc:RegistrationName>{escape(anbieter)}</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>"
+           f'<cac:TaxTotal><cbc:TaxAmount currencyID="EUR">{betrag(steuer)}</cbc:TaxAmount></cac:TaxTotal><cac:LegalMonetaryTotal><cbc:TaxExclusiveAmount currencyID="EUR">{betrag(netto)}</cbc:TaxExclusiveAmount>'
+           f'<cbc:TaxInclusiveAmount currencyID="EUR">{betrag(netto + steuer)}</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="EUR">{betrag(netto + steuer)}</cbc:PayableAmount></cac:LegalMonetaryTotal></Invoice>')
+    pdf = briefe.Brief("Rechnung")
+    pdf.absatz(anbieter, "B", 16)
+    pdf.absatz("Musterweg 1, 00000 Musterstadt")
+    pdf.absatz(f"Rechnung {nummer} (erfunden, nur zum Üben)", "B", 14, 12)
+    pdf.angaben([("An", ORT), ("Rechnungsdatum", h.datum(tag)), ("Leistung", bedarf), ("Einkauf Nr.", str(nr)), ("Ohne Umsatzsteuer", briefe.genau(netto)), ("Umsatzsteuer 19 %", briefe.genau(steuer)),
+                 ("Zu zahlen", briefe.genau(netto + steuer)), ("Fällig am", h.datum(faellig))])
+    pdf.embed_file(bytes=xml.encode(), basename="xrechnung.xml")
+    return bytes(pdf.output())
+
+
+def beispiel_auszug(offen, tag):
+    """Kontoauszug mit passenden Zahlungen, einer unklaren und vielen, die nichts mit Einkäufen zu tun haben."""
+    zeilen = [(r["anbieter"], r["zahlbetrag"], f"Rechnung {r['nummer']}", "DBIT") for r in offen]
+    zeilen += [("Garten Muster", offen[0]["zahlbetrag"], "Pflege Grünanlage", "DBIT")] if offen else []
+    zeilen += [("Stadtwerke Beispiel", 41230, "Abschlag Strom", "DBIT"), ("Muster, Erika", 12000, "Kindergartengebühr", "CRDT"), ("Landkreis Beispiel", 1850000, "Kreisumlage", "DBIT"), ("Probe, Max", 4800, "Hundesteuer", "CRDT")]
+    ntry = "".join(f'<Ntry><Amt Ccy="EUR">{b // 100}.{b % 100:02d}</Amt><CdtDbtInd>{art}</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><BookgDt><Dt>{tag}</Dt></BookgDt><NtryDtls><TxDtls><RltdPties><Cdtr><Pty><Nm>{escape(name)}</Nm></Pty></Cdtr></RltdPties>'
+                   f"<RmtInf><Ustrd>{escape(zweck)}</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>" for name, b, zweck, art in zeilen)
+    return (f'<?xml version="1.0" encoding="UTF-8"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt><Stmt><Id>UEBUNG-{tag}</Id><Acct><Id><Othr><Id>UEBUNG</Id></Othr></Id></Acct>{ntry}</Stmt></BkToCstmrStmt></Document>').encode()
 
 
 def faelle():
@@ -65,6 +101,15 @@ def faelle():
              grund="Es wurden 3 Angebote verglichen. Sauber Beispiel hat mit 2.980 € den niedrigsten Preis angeboten."),
         dict(bedarf="Erste-Hilfe-Kurs für 16 Beschäftigte", wert=64000, gruppe="80", uebung="Schon erteilt und nur nachgetragen: Der Auftrag zählt in der Auswertung, hat aber keinen Vermerk.",
              angebote=[("Rettungsschule Muster", 64000, "", 1)], wahl=0, nachtrag=12),
+        dict(bedarf="Winterreifen für drei Fahrzeuge des Bauhofs, mit Montage", wert=260000, gruppe="34", uebung="Bestellt, und die Rechnung ist da: Sie liegt 130 € über der Bestellung. Klären Sie das mit dem Anbieter oder begründen Sie den Mehrpreis.",
+             angebote=[("Reifen Beispiel", 248000, "1 Woche", 1), ("Autohaus Muster", 259000, "3 Tage", 1), ("Werkstatt Probe", 266000, "1 Woche", 1)], wahl=0, fertig=20,
+             grund="Es wurden 3 Angebote verglichen. Reifen Beispiel hat mit 2.480 € den niedrigsten Preis angeboten.", bestellt=1, rechnung=261000),
+        dict(bedarf="Sechs Bürostühle für das Bürgerbüro", wert=200000, gruppe="39", uebung="Die Rechnung ist bestätigt. Unter „Kasse“ geben Sie sie weiter und ordnen danach die Zahlung aus dem Kontoauszug zu.",
+             angebote=[("Stuhlwerk Beispiel", 189000, "2 Wochen", 1), ("Sitzgut Muster", 194000, "1 Woche", 1), ("Kontor West", 201500, "3 Wochen", 1)], wahl=0, fertig=25,
+             grund="Es wurden 3 Angebote verglichen. Stuhlwerk Beispiel hat mit 1.890 € den niedrigsten Preis angeboten.", bestellt=1, rechnung=189000, bestaetigt=1),
+        dict(bedarf="Spülmaschine für das Feuerwehrhaus", wert=150000, gruppe="39", uebung="Bestellt, die Rechnung fehlt noch. Laden Sie unter „Rechnung“ die Beispielrechnung herunter und wieder hoch.",
+             angebote=[("Küchentechnik Beispiel", 142000, "1 Woche", 1), ("Gastro Muster", 148000, "2 Wochen", 1), ("Hausgeräte Probe", 155000, "4 Tage", 1)], wahl=0, fertig=15,
+             grund="Es wurden 3 Angebote verglichen. Küchentechnik Beispiel hat mit 1.420 € den niedrigsten Preis angeboten.", bestellt=1),
     ]
 
 
@@ -78,7 +123,7 @@ def anlegen(con, nutzer_id):
     for (alt,) in con.execute("SELECT id FROM gemeinden WHERE spiel_von=?", (nutzer_id,)).fetchall():
         h.spiel_loeschen(con, alt)
     heute = date.today().isoformat()
-    m = con.execute("INSERT INTO gemeinden (name,test_bis,erstellt,freigabe_ab,mindest_angebote,spiel_von) VALUES (?,'9999-12-31',?,500000,3,?)", (ORT, heute, nutzer_id)).lastrowid
+    m = con.execute("INSERT INTO gemeinden (name,test_bis,erstellt,freigabe_ab,mindest_angebote,spiel_von,anschrift,rechnung_an) VALUES (?,'9999-12-31',?,500000,3,?,?,'rechnung@musterhausen.example')", (ORT, heute, nutzer_id, ANSCHRIFT)).lastrowid
     # Diese Adressen gibt es nicht; die Anmeldung schließt Spielwiesen zusätzlich aus.
     wer = {k: con.execute("INSERT INTO nutzer (gemeinde_id,email,name,rolle) VALUES (?,?,?,?)", (m, f"{k}-{secrets.token_hex(8)}@spielwiese.invalid", name, rolle)).lastrowid for k, (name, rolle, _) in h.SPIEL_PERSONEN.items()}
     anna, karl = wer["anna"], wer["karl"]
@@ -115,7 +160,33 @@ def anlegen(con, nutzer_id):
                         (zeit, zeit, anna, karl, pdf, hashlib.sha256(pdf).hexdigest(), nr))
             for person, was in ((anna, "Zur Freigabe eingereicht"), (karl, "Freigegeben"), (karl, "Vermerk erstellt")):
                 notiz(nr, person, was, zeit)
+            if f.get("bestellt"):
+                nachher(con, m, anna, karl, nr, f, notiz)
+    ende = vertraege.verschieben(date.today().replace(day=1) - timedelta(days=1), 5)
+    for titel, partner, bis, kosten in (("Miete von drei Kopierern", "Technik Beispiel GmbH", ende, 432000), ("Wartung der Aufzüge im Rathaus", "Aufzug Muster", vertraege.verschieben(ende, 9), 186000)):
+        con.execute("INSERT INTO vertraege (gemeinde_id,titel,partner,laeuft_bis,frist,verlaengert,kosten,von,erstellt) VALUES (?,?,?,?,3,12,?,?,?)", (m, titel, partner, bis.isoformat(), kosten, anna, heute))
     return anna
+
+
+def nachher(con, m, anna, karl, nr, f, notiz):
+    """Bestellung und Rechnung zu einem fertigen Beispiel."""
+    bestellt = min(tag_vor(f["fertig"]) + timedelta(days=1), date.today())
+    zeit, anbieter, preis = f"{bestellt.isoformat()}T11:00:00", *f["angebote"][f["wahl"]][:2]
+    b = {"anschrift": f"{anbieter}\nMusterweg 1\n00000 Musterstadt", "angebot_vom": "", "liefern_bis": "", "lieferadresse": "Rathaus Musterhausen, Hauptstraße 1", "rechnung_an": "rechnung@musterhausen.example"}
+    blatt = briefe.bestellung(ORT, ANSCHRIFT, bestellt.isoformat(), nr, b, f["bedarf"], preis)
+    con.execute("INSERT INTO bestellungen (einkauf_id,anschrift,lieferadresse,rechnung_an,bestellt,bestellt_von,schreiben,pruefsumme) VALUES (?,?,?,?,?,?,?,?)",
+                (nr, b["anschrift"], b["lieferadresse"], b["rechnung_an"], zeit, anna, blatt, hashlib.sha256(blatt).hexdigest()))
+    notiz(nr, anna, "Als bestellt vermerkt", zeit)
+    if "rechnung" not in f:
+        return
+    netto, steuer, nummer = f["rechnung"], round(f["rechnung"] * 0.19), f"RE-{bestellt.year}-{nr}"
+    faellig = (date.today() + timedelta(days=14)).isoformat()
+    con.execute("INSERT INTO rechnungen (gemeinde_id,einkauf_id,anbieter,nummer,datum,faellig,netto,steuer,zahlbetrag,quelle,geprueft,dateiname,datei,von,erstellt,bestaetigt,bestaetigt_von) VALUES (?,?,?,?,?,?,?,?,?,'erechnung',1,?,?,?,?,?,?)",
+                (m, nr, anbieter, nummer, bestellt.isoformat(), faellig, netto, steuer, netto + steuer, f"Rechnung-{nr}.pdf", beispiel_rechnung(anbieter, nummer, netto, bestellt.isoformat(), faellig, f["bedarf"], nr), anna, zeit,
+                 zeit if f.get("bestaetigt") else None, anna if f.get("bestaetigt") else None))
+    notiz(nr, anna, "Rechnung hinzugefügt", zeit)
+    if f.get("bestaetigt"):
+        notiz(nr, anna, f"Rechnung {nummer} bestätigt", zeit)
 
 
 @h.app.post("/spielwiese")
@@ -148,3 +219,28 @@ def spielwiese():
 @h.angemeldet
 def spiel_angebot():
     return send_file(BytesIO(beispiel_pdf()), mimetype="application/pdf", as_attachment=True, download_name="Beispielangebot.pdf")
+
+
+@h.app.get("/spielwiese/rechnung/<int:nr>.pdf")
+@h.angemeldet
+def spiel_rechnung(nr):
+    """Rechnung genau in Höhe der Bestellung, auch als „berichtigte“ Rechnung."""
+    if not g.spiel:
+        abort(404)
+    with h.db() as con:
+        e = h.einkauf_lesen(con, nr)
+        if not e["fertig"]:
+            abort(404)
+        a, zahl = bestellung.gewaehlt(con, e), con.execute("SELECT count(*) FROM rechnungen WHERE einkauf_id=?", (nr,)).fetchone()[0]
+    heute = date.today()
+    return bestellung.pdf(beispiel_rechnung(a["anbieter"], f"RE-{heute.year}-{nr}-{zahl + 1}", a["preis"], heute.isoformat(), (heute + timedelta(days=21)).isoformat(), e["bedarf"], nr), f"Beispielrechnung-{nr}.pdf")
+
+
+@h.app.get("/spielwiese/kontoauszug.xml")
+@h.angemeldet
+def spiel_auszug():
+    if not g.spiel:
+        abort(404)
+    with h.db() as con:
+        inhalt = beispiel_auszug(kasse.unbezahlt(con)[:5], date.today().isoformat())
+    return send_file(BytesIO(inhalt), mimetype="application/xml", as_attachment=True, download_name="Beispiel-Kontoauszug.xml")

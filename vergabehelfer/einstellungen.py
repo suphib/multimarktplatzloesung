@@ -19,8 +19,8 @@ def einstellungen():
             aus = (was == "aktiv" and request.form.get("aktiv") == "0") or (was in ("ki", "assistent") and request.form.get("an") != "1")
             if not g.offen and not aus:  # Sperren und Abschalten geht immer
                 fehler = "Der Test ist beendet. Einstellungen lassen sich nicht mehr ändern."
-            elif g.spiel and was != "regeln":
-                fehler = "In der Spielwiese lassen sich nur die Freigaberegeln ändern. Personen und KI-Programme verwalten Sie in Ihrer Gemeinde."
+            elif g.spiel and was not in ("regeln", "brief"):
+                fehler = "In der Spielwiese lassen sich nur die Freigaberegeln und der Briefkopf ändern. Personen und KI-Programme verwalten Sie in Ihrer Gemeinde."
             elif was == "regeln":
                 roh, anzahl = h.text("freigabe_ab", 30), request.form.get("mindest_angebote", type=int)
                 ab = h.cent(roh)
@@ -31,6 +31,9 @@ def einstellungen():
                 else:
                     con.execute("UPDATE gemeinden SET freigabe_ab=?,mindest_angebote=? WHERE id=?", (ab, anzahl, eigene))
                     h.protokoll(con, f"Freigaberegel geändert: ab {h.euro(ab) if ab else 'keinem Betrag'}, bei weniger als {anzahl} Angeboten")
+            elif was == "brief":
+                con.execute("UPDATE gemeinden SET anschrift=?,rechnung_an=? WHERE id=?", (h.text("anschrift", 300, True), h.text("rechnung_an", 200), eigene))
+                h.protokoll(con, "Briefkopf geändert")
             elif was == "ki":
                 an = request.form.get("an") == "1"
                 con.execute("UPDATE gemeinden SET ki_extern=? WHERE id=?", (an, eigene))

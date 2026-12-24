@@ -1,0 +1,43 @@
+{% extends "grund.html" %}{% block titel %}Rechnung prüfen{% endblock %}
+{% macro knopf(was,name,stil='knopf') %}<button class="{{ stil }}" name="was" value="{{ was }}" formnovalidate>{{ name }}</button>{% endmacro %}
+{% block inhalt %}{% set offen = not (r.ersetzt_durch or r.bestaetigt or r.eingereicht) %}{% set f = form or r %}
+<h1>Rechnung von {{ r.anbieter or a.anbieter }}</h1>
+{% if r.hinweis and offen %}<p class="fehler"><strong>Zurückgegeben:</strong> {{ r.hinweis }}</p>{% endif %}
+{% if ansicht=='angaben' and offen and g.schreiben %}<p>{{ 'Eine KI hat die Werte vorgeschlagen. ' if r.quelle=='ki' }}Bitte mit der Rechnung vergleichen: <a href="{{ url_for('rechnung_datei',r_nr=r.id) }}">{{ r.dateiname }}</a></p>
+<form method="post" class="stapel schmal"><input type="hidden" name="fassung" value="{{ r.fassung }}"><input type="hidden" name="was" value="angaben">
+<label>Rechnung von<input name="anbieter" maxlength="150" required value="{{ f.anbieter }}"></label><label class="kurz">Rechnungsnummer<input name="nummer" maxlength="60" required value="{{ f.nummer }}"></label>
+<div class="reihe"><label class="kurz">Rechnungsdatum<input type="date" name="datum" value="{{ f.datum }}"></label><label class="kurz">Fällig am<input type="date" name="faellig" value="{{ f.faellig }}"></label></div>
+<div class="reihe unten">{% for name,titel in [('netto','Ohne Umsatzsteuer, in Euro'),('steuer','Umsatzsteuer, in Euro'),('zahlbetrag','Zu zahlen, in Euro')] %}<label class="kurz">{{ titel }}<input name="{{ name }}" inputmode="decimal" required value="{{ f[name] if form else (r[name]|genau).removesuffix(' €') }}"></label>{% endfor %}</div>
+<div class="reihe"><button class="knopf">Angaben stimmen</button>{% if r.geprueft %}<a href="{{ url_for('rechnung',r_nr=r.id) }}">Abbrechen</a>{% endif %}{{ knopf('entfernen','Rechnung entfernen','text') }}</div></form>
+{% elif not v %}<p>Die Angaben zu dieser Rechnung fehlen noch. Datei: <a href="{{ url_for('rechnung_datei',r_nr=r.id) }}">{{ r.dateiname }}</a></p>
+{% else %}<div class="zwei"><section class="stapel"><table class="tabelle"><thead><tr><td></td><th scope="col">Bestellt</th><th scope="col">Rechnung</th></tr></thead><tbody>
+<tr><th scope="row">Ohne Umsatzsteuer</th><td>{{ a.preis|genau }}</td><td>{% if v.mehr %}<strong>{{ r.netto|genau }}</strong>{% else %}{{ r.netto|genau }}{% endif %}</td></tr>
+{% if v.frueher %}<tr><th scope="row">Mit früheren Rechnungen</th><td></td><td>{{ v.gesamt|genau }}</td></tr>{% endif %}
+<tr><th scope="row">Umsatzsteuer</th><td>{{ v.steuer|genau }}</td><td>{{ r.steuer|genau }}</td></tr>
+<tr><th scope="row">Zu zahlen</th><td>{{ (a.preis+v.steuer)|genau }}</td><td>{{ r.zahlbetrag|genau }}</td></tr>
+<tr><th scope="row">Rechnungsnummer</th><td></td><td>{{ r.nummer }}</td></tr>{% if r.datum %}<tr><th scope="row">Rechnungsdatum</th><td></td><td>{{ r.datum|datum }}</td></tr>{% endif %}
+<tr><th scope="row">Fällig am</th><td></td><td>{{ r.faellig|datum or 'nicht angegeben' }}</td></tr></tbody></table>
+<p class="klein">{{ {'erechnung':'Gelesen aus der E-Rechnung.','ki':'Von einer KI vorgeschlagen und von Ihnen geprüft.'}.get(r.quelle,'Von Hand eingetragen.') }} Die Umsatzsteuer der Bestellung ist mit dem Satz der Rechnung gerechnet. <a href="{{ url_for('rechnung_datei',r_nr=r.id) }}">{{ r.dateiname }}</a>{% if offen and g.schreiben %} · <a href="{{ url_for('rechnung',r_nr=r.id,ansicht='angaben') }}">Angaben ändern</a>{% endif %}</p>
+{% if punkte %}<div class="uebung"><h3>Bitte nachsehen</h3><ul>{% for p in punkte %}<li>{{ p }}</li>{% endfor %}</ul></div>{% endif %}
+{% if r.begruendung and not offen %}<h2>Begründung für den Mehrpreis</h2><p class="umbruch">{{ r.begruendung }}</p>{% endif %}</section>
+<aside class="hinweis{{ ' stopp' if offen and v.mehr and not r.angehalten }}" aria-live="polite">
+{% if r.ersetzt_durch %}<h2>Durch eine berichtigte Rechnung ersetzt</h2><p><a href="{{ url_for('rechnung',r_nr=r.ersetzt_durch) }}">Zur berichtigten Rechnung</a></p>
+{% elif r.bestaetigt %}<h2>{{ stand_r(r) }}{{ ' am ' ~ r.bezahlt_am|datum if r.bezahlt_am else ' am ' ~ r.bestaetigt|datum if not r.uebergabe_id }}</h2>
+{% if r.bezahlt_am and r.bezahlt!=r.zahlbetrag %}<p>Gezahlt wurden {{ r.bezahlt|genau }}, in der Rechnung stehen {{ r.zahlbetrag|genau }}.</p>{% endif %}
+<p>Bestätigt von {{ namen[r.bestaetigt_von] }}{{ ', freigegeben von ' ~ namen[r.freigegeben_von] if r.freigegeben_von }}.</p><div><a class="knopf zweit" href="{{ url_for('rechnung_pruefung',r_nr=r.id) }}">Prüfblatt für die Akte</a></div>
+{% if not r.bezahlt_am and not r.uebergabe_id %}<div><a class="knopf" href="{{ url_for('kasse') }}">Zur Übergabe an die Kasse</a></div>{% endif %}
+{% if g.schreiben %}<form method="post" class="stapel eng"><input type="hidden" name="fassung" value="{{ r.fassung }}">{% if r.bezahlt_am %}<div>{{ knopf('unbezahlt','Doch nicht bezahlt','text') }}</div>
+{% else %}<details><summary>Schon bezahlt?</summary><div class="reihe unten"><label class="kurz">Bezahlt am<input type="date" name="bezahlt_am" max="{{ heute }}" value="{{ heute }}"></label>{{ knopf('bezahlt','Als bezahlt vermerken','knopf zweit') }}</div></details>{% if not r.uebergabe_id %}<div>{{ knopf('aufheben','Bestätigung zurücknehmen','text') }}</div>{% endif %}{% endif %}</form>{% endif %}
+{% elif r.eingereicht %}<h2>{{ 'Diese Rechnung freigeben?' if darf else 'Wartet auf Freigabe' }}</h2><p>{{ v.mehr|genau }} mehr als bestellt, eingereicht von {{ namen[r.eingereicht_von] }} am {{ r.eingereicht|datum }}.</p>
+{% if darf %}<form method="post" class="stapel"><input type="hidden" name="fassung" value="{{ r.fassung }}"><div>{{ knopf('freigeben','Freigeben') }}</div><label>Was fehlt noch? (nur, wenn Sie zurückgeben)<textarea name="hinweis" rows="3" maxlength="500"></textarea></label><div>{{ knopf('zurueckgeben','Mit Hinweis zurückgeben','knopf zweit') }}</div></form>
+{% else %}<p>Freigeben muss eine Person, die mit diesem Einkauf noch nichts zu tun hatte.{% if g.spiel %} Wechseln Sie dafür oben zu Karl.{% endif %}</p>{% if zurueckziehen %}<form method="post"><input type="hidden" name="fassung" value="{{ r.fassung }}">{{ knopf('zurueckziehen','Zurückziehen','text') }}</form>{% endif %}{% endif %}
+{% elif not g.schreiben %}<h2>{{ stand_r(r) }}</h2>
+{% elif r.angehalten %}<h2>Wartet auf den Anbieter</h2><p>Die Rechnung ist angehalten und geht nicht an die Kasse. Laden Sie die berichtigte Rechnung hoch, sobald sie da ist.</p><form method="post"><input type="hidden" name="fassung" value="{{ r.fassung }}">{{ knopf('weiter','Zurück zur Prüfung','text') }}</form>
+{% elif v.mehr and ansicht!='begruenden' %}<h2>{{ v.mehr|genau }} mehr als bestellt</h2><p>Wie geht es weiter?</p><form method="post" class="stapel eng"><input type="hidden" name="fassung" value="{{ r.fassung }}"><div>{{ knopf('klaeren','Mit dem Anbieter klären') }}</div></form>
+<div><a class="knopf zweit" href="{{ url_for('rechnung',r_nr=r.id,ansicht='begruenden') }}">Mehrpreis annehmen und begründen</a></div><p class="klein">Der Vermerk zum Einkauf bleibt unverändert. Ihre Begründung kommt zusätzlich in die Akte.</p>
+{% else %}<h2>{{ 'Warum ist der Mehrpreis in Ordnung?' if v.mehr else 'Weniger als bestellt' if v.weniger else 'Stimmt mit der Bestellung überein' }}</h2>{% if not v.mehr and v.weniger %}<p>{{ v.weniger|genau }} sind noch offen. Kommt noch eine Rechnung, fügen Sie sie später hinzu.</p>{% endif %}
+<form method="post" class="stapel"><input type="hidden" name="fassung" value="{{ r.fassung }}">{% if v.mehr %}<label>Begründung<textarea name="grund" rows="4" maxlength="2000">{{ form.grund if form else r.begruendung }}</textarea></label>{% endif %}
+<label class="haken"><input type="checkbox" name="ware" value="1" {{ 'checked' if form and form.ware }}>Was in dieser Rechnung steht, ist vollständig angekommen und in Ordnung.</label>
+{% if freigabe %}<p class="klein">Danach gibt eine zweite Person frei, wie beim Einkauf.</p>{% endif %}<div>{{ knopf('bestaetigen','Zur Freigabe geben' if freigabe else 'Rechnung bestätigen') }}</div>{% if v.mehr %}<div><a href="{{ url_for('rechnung',r_nr=r.id) }}">Zurück</a></div>{% else %}<div>{{ knopf('klaeren','Mit dem Anbieter klären','text') }}</div>{% endif %}</form>{% endif %}</aside></div>
+{% if r.angehalten and offen and g.schreiben %}{% set ersetzt = r.id %}{% include "hochladen.html" %}{% endif %}{% endif %}
+<p><a href="{{ url_for('rechnungen_seite',nr=e.id) }}">Alle Rechnungen zu diesem Einkauf</a></p>{% include "verlauf.html" %}{% endblock %}

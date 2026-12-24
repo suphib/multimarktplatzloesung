@@ -40,6 +40,11 @@ def cent(roh):
     return wert if 0 < wert <= 10 ** 11 else None
 
 
+def cent_oder_null(roh):
+    """Wie cent, lässt aber eine ausdrückliche Null zu, zum Beispiel bei der Umsatzsteuer."""
+    return 0 if re.fullmatch(r"\s*0+([.,]0{1,2})?\s*€?\s*", str(roh or "")) else cent(roh)
+
+
 def euro(wert):
     if not isinstance(wert, int):
         return ""

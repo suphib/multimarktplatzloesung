@@ -64,7 +64,7 @@ def objekt(felder):
 def werte(weg, anweisung, text, felder, zeit):
     """Feste Textfelder aus einem Text lesen."""
     if weg == "abo":
-        return abo(f"{anweisung}\n\nText des Angebots:\n{text}", objekt({f: {"type": "string"} for f in felder}), zeit)
+        return abo(f"{anweisung}\n\nText:\n{text}", objekt({f: {"type": "string"} for f in felder}), zeit)
     n, _ = azure({"messages": [{"role": "system", "content": anweisung}, {"role": "user", "content": text}], "response_format": {"type": "json_object"}, "max_completion_tokens": 3000}, zeit)
     return json.loads(n["content"])
 

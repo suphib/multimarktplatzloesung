@@ -70,7 +70,7 @@ def einkaeufe_auflisten(con, stand="alle", suche="", seite=1):
 
 def naechster(e, angebote):
     if e["fertig"]:
-        return "Nichts mehr zu tun."
+        return "Der Auftrag ist nachgetragen, hier ist nichts mehr zu tun." if e["nachgetragen"] else "Der Vermerk ist fertig. Bestellung und Rechnung bearbeitet ein Mensch im Vergabehelfer."
     if e["eingereicht"]:
         return "Eine zweite Person muss im Vergabehelfer freigeben."
     if h.ueber_grenze(e):

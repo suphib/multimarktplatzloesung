@@ -1,0 +1,10 @@
+{% extends "grund.html" %}{% block titel %}Anfrage{% endblock %}{% block inhalt %}
+<h1>Was sollen die Anbieter anbieten?</h1>{% if meldung %}<p class="gut" role="status">{{ meldung }}</p>{% endif %}
+<div class="zwei"><form method="post" class="stapel"><label>Leistung<textarea name="leistung" rows="2" maxlength="1000" required>{{ a.leistung }}</textarea></label>
+<label>Anforderungen, eine je Zeile<textarea name="anforderungen" rows="6" maxlength="2000">{{ a.anforderungen }}</textarea></label>
+<div class="reihe"><label class="kurz">Lieferung bis<input type="date" name="liefern_bis" value="{{ a.liefern_bis or '' }}"></label><label class="kurz">Angebot erbeten bis<input type="date" name="angebot_bis" value="{{ a.angebot_bis or '' }}"></label></div>
+<div class="reihe"><button class="knopf">Anfrage als PDF herunterladen</button>{% if ki_weg %}<button class="text" formaction="{{ url_for('anfrage_ki',nr=e.id) }}">Von der KI ergänzen lassen</button>{% endif %}</div>
+<p class="klein">Sie verschicken die Anfrage selbst. Angebote laden Sie danach hier hoch.{% if ki_weg %} Für die Ergänzung gehen Leistung und Anforderungen an {{ 'OpenAI. Testbetrieb: bitte nur erfundene Angaben' if ki_weg=='abo' else 'Microsoft in der EU' }}.{% endif %}</p></form>
+<aside class="hinweis"><h2>Vor dem Verschicken prüfen</h2><p><strong>Keine Marke nennen.</strong> Die Beschreibung soll mehrere Anbieter zulassen.</p>
+{% if g.nutzer.mindest_angebote>1 %}<p><strong>{{ g.nutzer.mindest_angebote }} Anbieter anfragen.</strong> Ihre Regel verlangt sonst eine Freigabe.</p>{% else %}<p><strong>Mehrere Anbieter anfragen.</strong> Dann können Sie Preise und Lieferzeiten vergleichen.</p>{% endif %}
+<p><strong>Freiwillig.</strong> Liegen Angebote schon vor, überspringen Sie diesen Schritt.</p><p><a href="{{ url_for('schritt_angebote',nr=e.id) }}">Zu den Angeboten</a></p></aside></div>{% endblock %}

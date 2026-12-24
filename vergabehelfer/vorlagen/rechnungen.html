@@ -1,0 +1,5 @@
+{% extends "grund.html" %}{% block titel %}Rechnung{% endblock %}{% block inhalt %}
+<h1>{{ 'Rechnungen von ' if liste else 'Rechnung von ' }}{{ a.anbieter }}</h1><p>Bestellt: {{ e.bedarf|truncate(120) }} für {{ a.preis|genau }} ohne Umsatzsteuer.</p>
+{% if liste %}<ul class="liste">{% for r in liste %}<li><a class="weit" href="{{ url_for('rechnung',r_nr=r.id) }}">{{ r.nummer or r.dateiname }}</a><span>{{ r.zahlbetrag|genau }}</span><span>{{ 'fällig ' ~ r.faellig|datum if r.faellig }}</span><span><b class="stand">{{ stand_r(r) }}</b></span></li>{% endfor %}</ul>{% endif %}
+{% if g.schreiben %}{% include "hochladen.html" %}{% endif %}
+<p><a href="{{ url_for('schritt_vermerk' if e.nachgetragen else 'bestellung',nr=e.id) }}">{{ 'Zum Auftrag' if e.nachgetragen else 'Zur Bestellung' }}</a></p>{% endblock %}

@@ -1,0 +1,484 @@
+import csv
+import io
+import json
+import re
+import zipfile
+from datetime import date, timedelta
+
+import pytest
+from pypdf import PdfReader
+
+from test_helfer import KOPF, angebot, begruenden, einkauf, fertig, h, leer, rein  # noqa: F401
+from test_ausbau import person, sql
+import erechnung  # noqa: E402
+import gemeinde  # noqa: E402
+import ki  # noqa: E402
+import spielwiese  # noqa: E402
+import vertraege  # noqa: E402
+import kasse  # noqa: E402
+
+HEUTE = date.today().isoformat()
+
+CII = """<?xml version="1.0"?><rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:ram" xmlns:udt="urn:udt">
+<rsm:ExchangedDocument><ram:ID>2026-88</ram:ID><ram:TypeCode>{art}</ram:TypeCode><ram:IssueDateTime><udt:DateTimeString format="102">20261201</udt:DateTimeString></ram:IssueDateTime></rsm:ExchangedDocument>
+<rsm:SupplyChainTradeTransaction><ram:ApplicableHeaderTradeAgreement><ram:SellerTradeParty><ram:Name>Büro Süd GmbH</ram:Name></ram:SellerTradeParty></ram:ApplicableHeaderTradeAgreement>
+<ram:ApplicableHeaderTradeSettlement><ram:InvoiceCurrencyCode>{geld}</ram:InvoiceCurrencyCode><ram:SpecifiedTradePaymentTerms><ram:DueDateDateTime><udt:DateTimeString format="102">20261231</udt:DateTimeString></ram:DueDateDateTime></ram:SpecifiedTradePaymentTerms>
+<ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:TaxBasisTotalAmount>7560.00</ram:TaxBasisTotalAmount><ram:TaxTotalAmount currencyID="EUR">1436.40</ram:TaxTotalAmount><ram:GrandTotalAmount>8996.40</ram:GrandTotalAmount><ram:DuePayableAmount>8996.40</ram:DuePayableAmount></ram:SpecifiedTradeSettlementHeaderMonetarySummation>
+</ram:ApplicableHeaderTradeSettlement></rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>"""
+
+
+def beleg(netto=756000, nummer="RE-4471", anbieter="Büro Süd GmbH", faellig="2027-01-20"):
+    return spielwiese.beispiel_rechnung(anbieter, nummer, netto, "2026-12-01", faellig, "Schreibtische", 1)
+
+
+def frei(*nummern):
+    for nr in nummern or (1,):
+        sql("UPDATE gemeinden SET erweitert=1 WHERE id=?", nr)
+
+
+def bestellt(b):
+    nr, _ = fertig(b)
+    assert b.post(f"/einkauf/{nr}/bestellung", was="bestellt", anschrift="Büro Süd\nMusterstraße 5", angebot_vom="2026-12-01", liefern_bis="", lieferadresse="Rathaus", rechnung_an="r@a.example").status_code == 302
+    return nr
+
+
+def hoch(b, nr, inhalt, name="Rechnung.pdf", **mehr):
+    return b.c.post(f"/einkauf/{nr}/rechnung", data={"datei": (io.BytesIO(inhalt), name), **mehr}, headers=KOPF, base_url="https://app.test", content_type="multipart/form-data")
+
+
+def tun(b, r, was, **werte):
+    fassung = sql("SELECT fassung FROM rechnungen WHERE id=?", r)[0][0]
+    return b.post(f"/rechnung/{r}", was=was, fassung=fassung, **werte)
+
+
+def neu(b, nr, inhalt, **mehr):
+    antwort = hoch(b, nr, inhalt, **mehr)
+    assert antwort.status_code == 302, antwort.text
+    return int(antwort.location.rsplit("/", 1)[1])
+
+
+def seiten(pdf):
+    return " ".join(" ".join(s.extract_text() for s in PdfReader(io.BytesIO(pdf)).pages).split())
+
+
+# --- Anfrage und Bestellung --------------------------------------------------------
+
+def test_anfrage_als_pdf():
+    a, fremd = rein("a@example.org"), rein("b@example.org")
+    nr, _ = einkauf(a)
+    assert "Anfrage an Anbieter schreiben" in a.get(f"/einkauf/{nr}/angebote").text
+    assert "12 Schreibtische" in a.get(f"/einkauf/{nr}/anfrage").text
+    morgen, spaeter = ((date.today() + timedelta(days=t)).isoformat() for t in (5, 30))
+    daten = dict(leistung="12 Schreibtische", anforderungen="Platte 160 × 80 cm\nAufbau im 2. Stock", liefern_bis=spaeter, angebot_bis=morgen)
+    assert a.post(f"/einkauf/{nr}/anfrage", **daten).location.endswith("/anfrage.pdf")
+    inhalt = seiten(a.get(f"/einkauf/{nr}/anfrage.pdf").data)
+    assert "Platte 160 × 80 cm" in inhalt and h.datum(morgen) in inhalt and "Person A-Dorf" in inhalt
+    assert a.post(f"/einkauf/{nr}/anfrage", **{**daten, "angebot_bis": "2020-01-01"}).status_code == 400
+    assert a.post(f"/einkauf/{nr}/anfrage", **{**daten, "liefern_bis": "Unsinn"}).status_code == 400
+    assert fremd.get(f"/einkauf/{nr}/anfrage").status_code == 404 and fremd.get(f"/einkauf/{nr}/anfrage.pdf").status_code == 404
+    # Freiwillig: Angebote gehen wie bisher ohne Anfrage.
+    angebot(a, nr, "Büro Süd", "7.560")
+
+
+def test_anfrage_sehr_lang():
+    a = rein("a@example.org")
+    nr, _ = einkauf(a)
+    for text in ("Zeile\n" * 330, "lang " * 399, "\n" * 1900 + "Ende"):
+        assert a.post(f"/einkauf/{nr}/anfrage", leistung="L\n" * 400 + "Tische", anforderungen=text).status_code == 302
+        assert a.get(f"/einkauf/{nr}/anfrage.pdf").data.startswith(b"%PDF-")
+
+
+def test_anfrage_ki_nur_vorschlag(monkeypatch):
+    a = rein("a@example.org")
+    nr, _ = einkauf(a)
+    monkeypatch.setattr(ki, "weg", lambda con: "azure")
+    monkeypatch.setattr(ki, "werte", lambda *_: {"anforderungen": "Aufbau\nGarantie ..."})
+    assert a.post(f"/einkauf/{nr}/anfrage/ki", leistung="12 Tische").status_code == 302  # Assistent ist aus
+    sql("UPDATE gemeinden SET assistent=1")
+    seite = a.post(f"/einkauf/{nr}/anfrage/ki", leistung="12 Tische", anforderungen="Aufbau")
+    assert "Garantie ..." in seite.text and "bitte prüfen" in seite.text.lower() and not sql("SELECT 1 FROM anfragen")
+    monkeypatch.setattr(ki, "werte", lambda *_: 1 / 0)
+    seite = a.post(f"/einkauf/{nr}/anfrage/ki", leistung="12 Tische", anforderungen="Meine Zeile")
+    assert seite.status_code == 503 and "Meine Zeile" in seite.text
+
+
+def test_bestellung():
+    a, fremd = rein("a@example.org"), rein("b@example.org")
+    nr, _ = einkauf(a)
+    assert a.get(f"/einkauf/{nr}/bestellung").location.endswith("/angebote")
+    nr, _ = fertig(a)
+    vermerk = a.get(f"/einkauf/{nr}/vermerk.pdf").data
+    assert "Zur Bestellung" in a.get(f"/einkauf/{nr}/vermerk").text and a.get(f"/einkauf/{nr}/bestellung.pdf").status_code == 404
+    assert a.post("/einstellungen", was="brief", anschrift="Hauptstraße 1, 00000 A-Dorf", rechnung_an="rechnung@a-dorf.example").status_code == 302
+    assert "rechnung@a-dorf.example" in a.get(f"/einkauf/{nr}/bestellung").text
+    daten = dict(anschrift="Büro Süd GmbH\nMusterstraße 5", angebot_vom="2026-12-18", liefern_bis="2027-01-29", lieferadresse="Rathaus", rechnung_an="rechnung@a-dorf.example")
+    assert a.post(f"/einkauf/{nr}/bestellung", was="pdf", **{**daten, "anschrift": ""}).status_code == 400
+    assert a.post(f"/einkauf/{nr}/bestellung", was="pdf", **daten).location.endswith("/bestellung.pdf")
+    inhalt = seiten(a.get(f"/einkauf/{nr}/bestellung.pdf").data)
+    for wort in ("7.560,00 €", "18.12.2026", "29.01.2027", f"Einkauf Nr. {nr}", "Hauptstraße 1", "Musterstraße 5"):
+        assert wort in inhalt
+    assert sql("SELECT bestellt FROM bestellungen")[0][0] is None
+    assert a.post(f"/einkauf/{nr}/bestellung", was="bestellt", **daten).status_code == 302
+    fest = a.get(f"/einkauf/{nr}/bestellung.pdf").data
+    a.post("/einstellungen", was="brief", anschrift="Andere Straße 9", rechnung_an="")
+    a.post(f"/einkauf/{nr}/bestellung", was="pdf", **{**daten, "anschrift": "Jemand anders"})
+    assert a.get(f"/einkauf/{nr}/bestellung.pdf").data == fest and a.get(f"/einkauf/{nr}/vermerk.pdf").data == vermerk
+    assert ">Bestellt<" in a.get("/").text
+    # Ohne Freischaltung gibt es weder Rechnung noch Kasse noch Verträge.
+    assert "Rechnung hinzufügen" not in a.get(f"/einkauf/{nr}/bestellung").text and "/kasse" not in a.get("/").text
+    for pfad in ("/kasse", "/vertraege", "/vertrag/neu", f"/einkauf/{nr}/rechnung"):
+        assert a.get(pfad).status_code == 404
+    assert hoch(a, nr, beleg()).status_code == 404
+    assert fremd.get(f"/einkauf/{nr}/bestellung").status_code == 404 and fremd.post(f"/einkauf/{nr}/bestellung", was="zurueck").status_code == 404 and fremd.get(f"/einkauf/{nr}/bestellung.pdf").status_code == 404
+    pruefer = person("p@example.org", "pruefen")
+    assert pruefer.get(f"/einkauf/{nr}/bestellung").status_code == 200 and pruefer.post(f"/einkauf/{nr}/bestellung", was="zurueck").status_code == 403
+    assert a.post(f"/einkauf/{nr}/bestellung", was="zurueck").status_code == 302 and sql("SELECT bestellt,schreiben FROM bestellungen")[0][:] == (None, None)
+
+
+# --- Dateien lesen -------------------------------------------------------------------
+
+def test_erechnung_lesen():
+    soll = {"anbieter": "Büro Süd GmbH", "nummer": "2026-88", "datum": "2026-12-01", "faellig": "2026-12-31", "netto": 756000, "steuer": 143640, "zahlbetrag": 899640}
+    assert erechnung.lesen(CII.format(art=380, geld="EUR").encode(), "rechnung") == soll
+    assert erechnung.lesen(beleg(nummer="A & B"), "rechnung")["nummer"] == "A & B"
+    from fpdf import FPDF
+    leer_pdf = FPDF()
+    leer_pdf.add_page()
+    assert erechnung.lesen(bytes(leer_pdf.output()), "rechnung") == {}
+    for inhalt, teil in ((CII.format(art=381, geld="EUR"), "Gutschrift"), (CII.format(art=380, geld="CHF"), "Euro"), ("<a/>", "keine E-Rechnung"), ("<a>", "ließ sich nicht lesen"),
+                         ('<!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>', "nicht erlaubte")):
+        for kodierung in ("utf-8", "utf-16"):
+            with pytest.raises(erechnung.Unlesbar, match=teil):
+                erechnung.lesen(inhalt.encode(kodierung), "rechnung")
+
+
+def test_beiliegende_datei_bricht_nichts_ab():
+    from fpdf import FPDF
+    for inhalt in (b"<kaputt", b'<!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>', b"<a/>"):
+        pdf = FPDF()
+        pdf.add_page()
+        pdf.embed_file(bytes=inhalt, basename="factur-x.xml")
+        assert erechnung.lesen(bytes(pdf.output()), "rechnung") == {}
+
+
+# --- Rechnung prüfen -------------------------------------------------------------------
+
+def test_rechnung_stimmt():
+    a, fremd = rein("a@example.org"), rein("b@example.org")
+    frei(1, 2)
+    nr = bestellt(a)
+    r = neu(a, nr, beleg())
+    seite = a.get(f"/rechnung/{r}").text
+    assert "Stimmt mit der Bestellung überein" in seite and "8.996,40 €" in seite and "Bitte nachsehen" not in seite
+    assert tun(a, r, "bestaetigen").status_code == 400  # ohne Bestätigung der Lieferung
+    assert tun(a, r, "bestaetigen", ware="1").status_code == 302
+    assert "Bestätigt" in a.get(f"/rechnung/{r}").text and "Rechnung: bestätigt" in a.get("/").text
+    blatt = seiten(a.get(f"/rechnung/{r}/pruefung.pdf").data)
+    assert "RE-4471" in blatt and "Person A-Dorf" in blatt and "Mehr als bestellt nein" in blatt
+    assert a.get(f"/rechnung/{r}/datei").data == sql("SELECT datei FROM rechnungen")[0][0]
+    for pfad in (f"/rechnung/{r}", f"/rechnung/{r}/datei", f"/rechnung/{r}/pruefung.pdf", f"/einkauf/{nr}/rechnung"):
+        assert fremd.get(pfad).status_code == 404
+    assert fremd.post(f"/rechnung/{r}", was="aufheben", fassung="1").status_code == 404 and hoch(fremd, nr, beleg()).status_code == 404
+    # Mit Rechnung bleibt die Bestellung stehen.
+    assert a.post(f"/einkauf/{nr}/bestellung", was="zurueck").status_code == 400
+
+
+def test_rechnung_zu_hoch_klaeren_und_ersetzen():
+    a = rein("a@example.org")
+    frei()
+    nr = bestellt(a)
+    vermerk = a.get(f"/einkauf/{nr}/vermerk.pdf").data
+    r = neu(a, nr, beleg(769000))
+    assert "130,00 € mehr als bestellt" in a.get(f"/rechnung/{r}").text
+    assert tun(a, r, "bestaetigen", ware="1").status_code == 400 and tun(a, r, "bestaetigen", ware="1", grund="ok").status_code == 400
+    assert tun(a, r, "klaeren").status_code == 302 and "Wartet auf den Anbieter" in a.get(f"/rechnung/{r}").text
+    assert tun(a, r, "bestaetigen", ware="1", grund="Doch in Ordnung, siehe Telefonat").status_code == 302 and not sql("SELECT bestaetigt FROM rechnungen")[0][0]  # angehalten
+    zwei = neu(a, nr, beleg(756000), ersetzt=r)
+    assert sql("SELECT ersetzt_durch FROM rechnungen WHERE id=?", r)[0][0] == zwei and "berichtigte Rechnung ersetzt" in a.get(f"/rechnung/{r}").text
+    assert tun(a, zwei, "bestaetigen", ware="1").status_code == 302  # gleiche Nummer wie die ersetzte ist erlaubt
+    assert hoch(a, nr, beleg(nummer="X"), ersetzt=zwei).status_code == 400
+    assert a.get(f"/einkauf/{nr}/vermerk.pdf").data == vermerk
+
+
+def test_mehrpreis_mit_zweiter_person():
+    a, zwei = rein("a@example.org"), person("zwei@example.org", "freigeben")
+    frei()
+    nr = bestellt(a)
+    sql("UPDATE gemeinden SET freigabe_ab=500000 WHERE id=1")
+    r = neu(a, nr, beleg(769000))
+    grund = "Zusätzlicher Transport in den zweiten Stock, vorab telefonisch vereinbart."
+    assert tun(a, r, "bestaetigen", ware="1", grund=grund).status_code == 302
+    assert sql("SELECT eingereicht IS NOT NULL,bestaetigt,mehr FROM rechnungen")[0][:] == (1, None, 13000)
+    assert "Wartet auf Freigabe" in a.get(f"/rechnung/{r}").text and tun(a, r, "freigeben").status_code == 403
+    assert "Freigeben" in zwei.get("/").text and "Diese Rechnung freigeben?" in zwei.get(f"/rechnung/{r}").text
+    assert tun(zwei, r, "zurueckgeben").status_code == 400 and tun(zwei, r, "zurueckgeben", hinweis="Bitte Beleg nachreichen").status_code == 302
+    assert "Bitte Beleg nachreichen" in a.get(f"/rechnung/{r}").text
+    assert tun(a, r, "bestaetigen", ware="1", grund=grund).status_code == 302
+    alt = sql("SELECT fassung FROM rechnungen")[0][0] - 1
+    assert zwei.post(f"/rechnung/{r}", was="freigeben", fassung=alt).status_code == 400  # veraltete Ansicht
+    assert tun(zwei, r, "freigeben").status_code == 302
+    blatt = seiten(a.get(f"/rechnung/{r}/pruefung.pdf").data)
+    assert grund in blatt and "freigegeben von Person freigeben" in blatt and "130,00 €" in blatt
+
+
+def test_mehrpreis_ohne_freigeber():
+    a = rein("a@example.org")
+    frei()
+    nr = bestellt(a)
+    sql("UPDATE gemeinden SET freigabe_ab=500000 WHERE id=1")
+    r = neu(a, nr, beleg(769000))
+    assert "keine andere Person" in tun(a, r, "bestaetigen", ware="1", grund="Transport in den zweiten Stock").text
+
+
+def test_teilrechnungen_und_doppelte():
+    a = rein("a@example.org")
+    frei()
+    nr = bestellt(a)
+    eins, zwei, drei = neu(a, nr, beleg(500000, "T-001")), neu(a, nr, beleg(256000, "T-002")), neu(a, nr, beleg(10000, "T-003"))
+    assert "Weniger als bestellt" in a.get(f"/rechnung/{eins}").text and "2.560,00 € sind noch offen" in a.get(f"/rechnung/{eins}").text
+    assert tun(a, eins, "bestaetigen", ware="1").status_code == 302 and tun(a, zwei, "bestaetigen", ware="1").status_code == 302
+    assert "100,00 € mehr als bestellt" in a.get(f"/rechnung/{drei}").text
+    # Dieselbe Rechnung noch einmal, auch bei einem anderen Einkauf und anders geschrieben.
+    andere = bestellt(a)
+    doppelt = neu(a, andere, beleg(500000, "t 001", "BUERO SUED"))
+    antwort = tun(a, doppelt, "bestaetigen", ware="1")
+    assert antwort.status_code == 400 and "gibt es schon" in antwort.text
+
+
+def test_rechnung_von_hand_und_ki(monkeypatch):
+    from fpdf import FPDF
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Helvetica", size=12)
+    pdf.cell(text="Rechnung 88 vom 1.12.2026, Betrag 7.560,00 Euro zuzueglich Umsatzsteuer")
+    a = rein("a@example.org")
+    frei()
+    nr = bestellt(a)
+    r = neu(a, nr, bytes(pdf.output()))
+    assert "Angaben stimmen" in a.get(f"/rechnung/{r}").text and tun(a, r, "bestaetigen", ware="1").status_code == 302 and not sql("SELECT bestaetigt FROM rechnungen")[0][0]
+    werte = dict(anbieter="Büro Süd", nummer="88", datum="2026-12-01", faellig="", netto="7.560,00", steuer="1.436,40", zahlbetrag="8.996,40")
+    for falsch in ({"netto": "abc"}, {"steuer": ""}, {"nummer": ""}, {"datum": "x"}, {"zahlbetrag": "9.996,40"}):
+        assert tun(a, r, "angaben", **{**werte, **falsch}).status_code == 400
+    assert tun(a, r, "angaben", **werte).status_code == 302 and "Von Hand eingetragen" in a.get(f"/rechnung/{r}").text
+    assert tun(a, r, "angaben", **{**werte, "steuer": "0", "zahlbetrag": "7.560"}).status_code == 302 and "keine Umsatzsteuer" in a.get(f"/rechnung/{r}").text
+    assert tun(a, r, "entfernen").status_code == 302 and not sql("SELECT 1 FROM rechnungen")
+    monkeypatch.setattr(ki, "weg", lambda con: "azure")
+    monkeypatch.setattr(ki, "werte", lambda *_: {"anbieter": "Büro Süd", "nummer": "88", "datum": "2026-12-01", "faellig": "bald", "netto": "7560,00", "steuer": "1436,40", "zahlbetrag": "8996,40"})
+    r = neu(a, nr, bytes(pdf.output()), auslesen="1")
+    assert sql("SELECT geprueft,quelle,netto,faellig FROM rechnungen")[0][:] == (0, "ki", 756000, "") and "Eine KI hat die Werte vorgeschlagen" in a.get(f"/rechnung/{r}").text
+
+
+def test_rechnung_falsche_dateien():
+    a = rein("a@example.org")
+    nr, _ = fertig(a)
+    frei()
+    assert a.get(f"/einkauf/{nr}/rechnung").location.endswith("/bestellung") and hoch(a, nr, beleg()).status_code == 400  # noch nicht bestellt
+    nr = bestellt(a)
+    for inhalt in (b"", b"PK\x03\x04", b"MZ", b"<html></html>", CII.format(art=381, geld="EUR").encode(), b"<!DOCTYPE a><a/>"):
+        assert hoch(a, nr, inhalt).status_code == 400
+    assert not sql("SELECT 1 FROM rechnungen")
+    r = int(hoch(a, nr, CII.format(art=380, geld="EUR").encode(), "../../x.exe.xml").location.rsplit("/", 1)[1])
+    datei = a.get(f"/rechnung/{r}/datei")
+    assert datei.mimetype == "application/octet-stream" and "attachment" in datei.headers["Content-Disposition"] and "/" not in sql("SELECT dateiname FROM rechnungen")[0][0]
+
+
+def test_testzeit_vorbei_und_nur_lesen():
+    a = rein("a@example.org")
+    frei()
+    nr = bestellt(a)
+    r = neu(a, nr, beleg())
+    pruefer = person("p@example.org", "pruefen")
+    assert pruefer.get(f"/rechnung/{r}").status_code == 200 and tun(pruefer, r, "bestaetigen", ware="1").status_code == 403 and pruefer.get("/kasse").status_code == 200
+    sql("UPDATE gemeinden SET test_bis='2020-01-01' WHERE id=1")
+    assert a.get(f"/rechnung/{r}").status_code == 200 and tun(a, r, "bestaetigen", ware="1").status_code == 403
+    assert a.get(f"/rechnung/{r}/datei").status_code == 200 and hoch(a, nr, beleg()).status_code == 403 and a.post("/kasse/uebergabe").status_code == 403
+
+
+def test_nachgetragener_auftrag():
+    a = rein("a@example.org")
+    frei()
+    a.post("/einkauf/nachtragen", bedarf="Traktor gebraucht", anbieter="Büro Süd", wert="7.560", auftrag_am="2026-02-03", art="leistung", einmal="x1")
+    nr = sql("SELECT id FROM einkaeufe")[0][0]
+    r = neu(a, nr, beleg())
+    assert tun(a, r, "bestaetigen", ware="1").status_code == 302 and a.get(f"/rechnung/{r}").status_code == 200
+    a.post(f"/einkauf/{nr}/nachtrag-loeschen")
+    assert sql("SELECT count(*) FROM einkaeufe")[0][0] == 1  # mit Rechnung nicht mehr löschbar
+
+
+# --- Kasse und Kontoauszug ----------------------------------------------------------------
+
+def bereit(a, *rechnungen):
+    frei()
+    nummern = []
+    for netto, nummer, anbieter in rechnungen:
+        nummern.append(neu(a, bestellt(a), beleg(netto, nummer, anbieter)))
+        assert tun(a, nummern[-1], "bestaetigen", ware="1").status_code == 302
+    return nummern
+
+
+def stand(b):
+    return re.search(r'name="stand" value="([^"]*)"', b.get("/kasse").text)[1]
+
+
+def test_uebergabe_an_die_kasse():
+    a, fremd = rein("a@example.org"), rein("b@example.org")
+    eins, zwei = bereit(a, (756000, "RE-1111", "Büro Süd"), (100000, "=1+1", "Büro Süd"))
+    frei(2)
+    alt = stand(a)
+    assert a.post("/kasse/uebergabe", stand="falsch").status_code == 409
+    antwort = a.post("/kasse/uebergabe", stand=alt)
+    assert antwort.status_code == 302 and "Ordner herunterladen" in a.get(antwort.location).text
+    assert a.post("/kasse/uebergabe", stand=alt).status_code == 409  # zweiter Klick
+    u = sql("SELECT id FROM uebergaben")[0][0]
+    assert fremd.get(f"/kasse/uebergabe/{u}.zip").status_code == 404
+    with zipfile.ZipFile(io.BytesIO(a.get(f"/kasse/uebergabe/{u}.zip").data)) as z:
+        zeilen = list(csv.DictReader(io.StringIO(z.read("Rechnungen.csv").decode("utf-8-sig")), delimiter=";"))
+        assert {x["Rechnungsnummer"] for x in zeilen} == {"RE-1111", "'=1+1"} and {x["Zu zahlen in Euro"] for x in zeilen} == {"8996,40", "1190,00"}
+        for x in zeilen:
+            assert z.read(x["Beleg"]).startswith(b"%PDF-") and z.read(x["Prüfung"]).startswith(b"%PDF-")
+    assert tun(a, eins, "aufheben").status_code == 302 and sql("SELECT bestaetigt IS NOT NULL FROM rechnungen WHERE id=?", eins)[0][0] == 1  # nach der Übergabe fest
+    assert tun(a, eins, "bezahlt", bezahlt_am="2099-01-01").status_code == 400 and tun(a, eins, "bezahlt", bezahlt_am=HEUTE).status_code == 302
+    assert "Rechnung: bezahlt" in a.get("/").text and tun(a, eins, "unbezahlt").status_code == 302
+
+
+def camt(*buchungen, version="camt.053.001.08"):
+    offen = [dict(anbieter=n, zahlbetrag=b, nummer=z) for n, b, z in buchungen]
+    roh = spielwiese.beispiel_auszug(offen, "2026-12-23").decode()
+    return roh.replace("camt.053.001.08", version).encode()
+
+
+def auszug(b, inhalt, name="auszug.xml"):
+    return b.c.post("/kasse/auszug", data={"datei": (io.BytesIO(inhalt), name)}, headers=KOPF, base_url="https://app.test", content_type="multipart/form-data")
+
+
+def test_kontoauszug():
+    a, fremd = rein("a@example.org"), rein("b@example.org")
+    eins, zwei = bereit(a, (756000, "RE-1111", "Büro Süd"), (100000, "RE-2222", "Büro Süd"))
+    frei(2)
+    datei = camt(("BUERO SUED GMBH", 899640, "RE 1111"), ("Andere Bezeichnung", 119000, "ohne"))
+    assert auszug(a, datei).status_code == 302
+    gespeichert = sql("SELECT name,betrag,rechnung_id FROM buchungen ORDER BY id")
+    # Erste passt. Gleicher Betrag ohne Namen und Nummer ist unklar, ebenso „Garten Muster“ mit dem Betrag der ersten. Der Rest wird nie gespeichert.
+    assert [tuple(z) for z in gespeichert] == [("BUERO SUED GMBH", 899640, eins), ("Andere Bezeichnung", 119000, None), ("Garten Muster", 899640, None)]
+    with h.db() as con:
+        assert not [z for z in con.iterdump() if "Erika" in z or "Kreisumlage" in z or "Landkreis" in z]
+    seite = a.get("/kasse").text
+    assert "7 Buchungen gelesen. 1 passt zu offenen Rechnungen, 2 sind unklar" in seite and "Kein eindeutiger Treffer" in seite
+    assert auszug(a, datei).status_code == 302 and sql("SELECT count(*) FROM buchungen")[0][0] == 3  # noch einmal derselbe
+    b1, b2, b3 = [z[0] for z in sql("SELECT id FROM buchungen ORDER BY id")]
+    assert fremd.post(f"/kasse/buchung/{b1}", was="zuordnen", rechnung=eins).status_code == 302 and sql("SELECT count(*) FROM buchungen")[0][0] == 3
+    assert auszug(fremd, datei).status_code == 302 and not sql("SELECT 1 FROM buchungen WHERE gemeinde_id=2")
+    assert a.post(f"/kasse/buchung/{b1}", was="zuordnen", rechnung=eins).status_code == 302
+    assert sql("SELECT bezahlt_am,bezahlt FROM rechnungen WHERE id=?", eins)[0][:] == ("2026-12-23", 899640)
+    assert a.post(f"/kasse/buchung/{b2}", was="zuordnen", rechnung=eins).status_code == 400  # schon bezahlt
+    assert a.post(f"/kasse/buchung/{b2}", was="zuordnen", rechnung="").status_code == 400
+    assert a.post(f"/kasse/buchung/{b2}", was="zuordnen", rechnung=zwei).status_code == 302 and a.post(f"/kasse/buchung/{b3}", was="verwerfen").status_code == 302
+    assert not sql("SELECT 1 FROM buchungen") and auszug(a, datei).status_code == 302 and not sql("SELECT 1 FROM buchungen")
+
+
+def test_kontoauszug_formate():
+    a = rein("a@example.org")
+    frei()
+    ziel = io.BytesIO()
+    with zipfile.ZipFile(ziel, "w") as z:
+        z.writestr("eins.xml", camt())
+        z.writestr("zwei.xml", camt())
+    assert erechnung.lesen(ziel.getvalue(), "auszug")["gelesen"] == 8
+    for falsch in (b"", b"kein xml", b"<a/>", camt(version="camt.052.001.08"), b"PK\x03\x04kaputt", b'<!DOCTYPE x [<!ENTITY a "b">]><x/>'):
+        assert auszug(a, falsch).status_code == 400
+    # Sammelbuchung: Die einzelnen Zahlungen zählen, nicht die Summe. Stornos zählen nicht.
+    teil = '<TxDtls><AmtDtls><TxAmt><Amt Ccy="EUR">{}</Amt></TxAmt></AmtDtls><RltdPties><Cdtr><Nm>{}</Nm></Cdtr></RltdPties></TxDtls>'
+    sammel = ('<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt><Stmt><Id>1</Id><Ntry><Amt Ccy="EUR">30.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>2026-12-23</Dt></BookgDt><NtryDtls>'
+              + teil.format("10.00", "A") + teil.format("20.00", "B") + '</NtryDtls></Ntry><Ntry><Amt Ccy="EUR">5.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><RvslInd>true</RvslInd><Sts>BOOK</Sts><BookgDt><Dt>2026-12-23</Dt></BookgDt></Ntry></Stmt></BkToCstmrStmt></Document>')
+    ergebnis = erechnung.lesen(sammel.encode(), "auszug")
+    assert [(b["name"], b["betrag"]) for b in ergebnis["ausgaenge"]] == [("A", 1000), ("B", 2000)] and ergebnis["gelesen"] == 2
+
+
+def test_zuordnen_nur_eindeutig():
+    r = lambda nr, betrag, nummer="", name="Büro Süd": dict(id=nr, zahlbetrag=betrag, nummer=nummer, anbieter=name)  # noqa: E731
+    b = lambda betrag, name="", zweck="": dict(betrag=betrag, name=name, zweck=zweck)  # noqa: E731
+    assert kasse.zuordnen(b(100, zweck="Rechnung RE-77/1"), [r(1, 100, "RE 77-1"), r(2, 100, "RE 78")]) == 1
+    assert kasse.zuordnen(b(100, "Büro Süd"), [r(1, 100, "A1"), r(2, 100, "A2")]) is None
+    assert kasse.zuordnen(b(98, "Büro Süd"), [r(1, 100)]) is None  # Skonto
+    assert kasse.zuordnen(b(50, "Büro Süd"), [r(1, 100)]) is False and kasse.zuordnen(b(50, "Stadtwerke"), []) is False
+
+
+# --- Verträge --------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("ende,frist,verlaengert,heute,bis,danach", [
+    ("2027-04-30", 3, 12, "2026-12-24", "2027-01-31", "2028-04-30"), ("2027-04-30", 3, 12, "2027-01-31", "2027-01-31", "2028-04-30"), ("2027-04-30", 3, 12, "2027-02-01", "2028-01-31", "2029-04-30"),
+    ("2020-04-30", 3, 12, "2026-12-24", "2027-01-31", "2028-04-30"), ("2027-04-15", 1, 1, "2026-12-24", "2027-03-15", "2027-05-15"), ("2027-02-28", 0, 12, "2026-12-24", "2027-02-28", "2028-02-29"),
+    ("2028-02-29", 6, 12, "2026-12-24", "2027-08-31", "2029-02-28")])
+def test_kuendigungstermin(ende, frist, verlaengert, heute, bis, danach):
+    t = vertraege.termine({"laeuft_bis": ende, "frist": frist, "verlaengert": verlaengert, "gekuendigt": None, "gekuendigt_zum": None}, date.fromisoformat(heute))
+    assert (t["bis"], t["danach"]) == (bis, danach)
+
+
+def test_vertrag():
+    a, fremd, pruefer = rein("a@example.org"), rein("b@example.org"), person("p@example.org", "pruefen")
+    frei(1, 2)
+    ende = vertraege.verschieben(date.today().replace(day=1) - timedelta(days=1), 5).isoformat()
+    daten = dict(titel="Miete Kopierer", partner="Technik Beispiel", laeuft_bis=ende, frist="3", verlaengert="12", kosten="4.320", einmal="abc")
+    for falsch in ({"titel": ""}, {"laeuft_bis": "x"}, {"frist": "drei"}, {"frist": "-1"}, {"verlaengert": "999"}, {"kosten": "viel"}, {"laeuft_bis": "0001-01-01"}):
+        assert a.post("/vertrag/neu", **{**daten, **falsch}).status_code == 400
+    ort = a.post("/vertrag/neu", **daten).location
+    assert a.post("/vertrag/neu", **daten).location.endswith("/vertraege") and sql("SELECT count(*) FROM vertraege")[0][0] == 1
+    v = sql("SELECT id FROM vertraege")[0][0]
+    assert "Kündigen bis" in a.get(ort).text and "4.320" in a.get(ort).text and "Miete Kopierer" in a.get("/").text
+    assert fremd.get(f"/vertrag/{v}").status_code == 404 and fremd.post(f"/vertrag/{v}", was="loeschen", fassung="0").status_code == 404 and "Kopierer" not in fremd.get("/vertraege").text
+    assert pruefer.get(f"/vertrag/{v}").status_code == 200 and pruefer.post(f"/vertrag/{v}", was="loeschen", fassung="0").status_code == 302 and sql("SELECT 1 FROM vertraege")
+    tun_v = lambda was, **w: a.post(f"/vertrag/{v}", was=was, fassung=sql("SELECT fassung FROM vertraege")[0][0], **w)  # noqa: E731
+    assert tun_v("weiter").status_code == 302 and "Miete Kopierer" not in a.get("/").text and "läuft weiter" in a.get(f"/vertrag/{v}").text.replace("weiterläuft", "läuft weiter")
+    assert a.post(f"/vertrag/{v}", fassung="0", **daten).status_code == 409
+    assert tun_v("gekuendigt", zum="x").status_code == 400 and tun_v("gekuendigt", zum=ende).status_code == 302 and "Gekündigt, endet am" in a.get(f"/vertrag/{v}").text
+    assert tun_v("zurueck").status_code == 302 and sql("SELECT gekuendigt,laeuft_bis FROM vertraege")[0][:] == (None, ende)
+    assert tun_v("loeschen").status_code == 302 and not sql("SELECT 1 FROM vertraege")
+
+
+# --- Übungsumgebung, Herausgabe, Löschen, Freischaltung ------------------------------------------
+
+def test_spielwiese_ganzer_weg():
+    a = rein("a@example.org")
+    a.post("/spielwiese", was="start")
+    start = a.get("/").text
+    assert "Wartet auf Sie" in start and "Miete von drei Kopierern" in start and "Winterreifen" in start
+    offen = sql("SELECT id,einkauf_id FROM rechnungen WHERE bestaetigt IS NULL")[0]
+    assert "130,00 € mehr als bestellt" in a.get(f"/rechnung/{offen[0]}").text
+    tun(a, offen[0], "klaeren")
+    neue = neu(a, offen[1], a.get(f"/spielwiese/rechnung/{offen[1]}.pdf").data, ersetzt=offen[0])
+    assert "Stimmt mit der Bestellung überein" in a.get(f"/rechnung/{neue}").text and tun(a, neue, "bestaetigen", ware="1").status_code == 302
+    assert a.post("/kasse/uebergabe", stand=stand(a)).status_code == 302
+    assert auszug(a, a.get("/spielwiese/kontoauszug.xml").data).status_code == 302
+    assert "2 passen zu offenen Rechnungen, 1 ist unklar" in a.get("/kasse").text
+    a.post("/spielwiese", was="neu")
+    assert sql("SELECT count(*) FROM rechnungen")[0][0] == 2 and not sql("SELECT 1 FROM uebergaben")
+    a.post("/spielwiese", was="raus")
+    assert a.get(f"/spielwiese/rechnung/{offen[1]}.pdf").status_code == 404 and a.get("/spielwiese/kontoauszug.xml").status_code == 404
+
+
+def test_herausgeben_und_loeschen(tmp_path):
+    a = rein("a@example.org")
+    eins, zwei = bereit(a, (756000, "RE-1111", "Büro Süd"), (100000, "RE-2222", "Büro Süd"))
+    a.post("/kasse/uebergabe", stand=stand(a))
+    auszug(a, camt(("BUERO SUED", 899640, "RE-1111")))
+    a.c.post("/vertrag/neu", data=dict(titel="Kopierer", partner="Technik", laeuft_bis="2027-04-30", datei=(io.BytesIO(b"%PDF-1.4 Vertrag"), "V.pdf")), headers=KOPF, base_url="https://app.test", content_type="multipart/form-data")
+    ziel = tmp_path / "a.zip"
+    gemeinde.ausgeben(1, ziel)
+    with zipfile.ZipFile(ziel) as z:
+        daten = json.loads(z.read("daten.json"))
+        assert daten["vertraege"][0]["gegenstand"] == "Kopierer" and z.read(daten["vertraege"][0]["datei"]).startswith(b"%PDF-")
+        e = daten["einkaeufe"][0]
+        assert e["rechnungen"][0]["zu_zahlen_euro"] == "8996.40" and z.read(e["rechnungen"][0]["datei"]).startswith(b"%PDF-") and z.read(e["bestellung"]["schreiben"]).startswith(b"%PDF-")
+        assert daten["uebergaben_an_die_kasse"] and daten["noch_nicht_zugeordnete_zahlungen"]
+    gemeinde.loeschen(1, "A-Dorf")
+    for t in ("rechnungen", "bestellungen", "vertraege", "uebergaben", "auszuege", "buchungen"):
+        assert not sql(f"SELECT 1 FROM {t}")
+
+
+def test_freischaltung_nur_durch_betreiber():
+    chef, a = rein("chef@example.org"), rein("a@example.org")
+    assert a.post("/verwaltung", was="erweitert", nr=1, an="1").status_code == 404
+    assert "/kasse" not in a.get("/").text
+    assert chef.post("/verwaltung", was="erweitert", nr=1, an="1").status_code == 302 and "/kasse" in a.get("/").text
+    chef.post("/verwaltung", was="erweitert", nr=1, an="0")
+    assert a.get("/kasse").status_code == 404

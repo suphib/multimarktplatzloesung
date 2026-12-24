@@ -66,3 +66,6 @@ textarea{resize:vertical}
 .lesen{max-width:760px;margin:0 auto;padding-block:56px 72px;display:flex;flex-direction:column;gap:16px}.lesen h2{margin-top:20px}.lesen ul{margin:0;padding-left:22px}
 @media(max-width:480px){.schritte{gap:0 14px}.schritte>*{font-size:15px}}
 @media(max-width:600px){.daten{grid-template-columns:1fr;gap:2px}.daten dd{margin-bottom:12px}}
+.zwei>section{flex:1 1 440px}
+.tabelle{width:100%;border-collapse:collapse}.tabelle th,.tabelle td{text-align:left;vertical-align:top;padding:12px 10px 12px 0;border-bottom:1px solid #cfd8d6}.tabelle thead th{font-size:15px;color:#4d5c59}
+.hinweis summary{cursor:pointer;padding:10px 0;color:#0b5c56;font-weight:600}.hinweis details[open]>*+*{margin-top:12px}
