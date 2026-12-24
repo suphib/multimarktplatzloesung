@@ -72,6 +72,45 @@ def test_freigabe_durch_zweite_person():
     assert "Freigegeben" in a.get(f"/einkauf/{nr}/vermerk").text
 
 
+def test_lockern_der_regel_braucht_zweite_person():
+    a = rein("a@example.org")
+    zwei, fremd = person("zwei@example.org", "freigeben"), rein("b@example.org")
+    regel = lambda: sql("SELECT freigabe_ab,mindest_angebote FROM gemeinden WHERE id=1")[0][:]
+    am = lambda: sql("SELECT neu_am FROM gemeinden WHERE id=1")[0][0]
+    a.post("/einstellungen", was="regeln", freigabe_ab="5.000", mindest_angebote="3")
+    assert regel() == (500000, 3) and am() is None  # strenger gilt sofort
+    for ab, n in (("", "3"), ("6.000", "3"), ("5.000", "2"), ("1.000", "0")):
+        a.post("/einstellungen", was="regeln", freigabe_ab=ab, mindest_angebote=n)
+        assert regel() == (500000, 3) and am()
+    assert "wartet auf eine zweite Person" in a.get("/einstellungen").text and "lockern?" not in a.get("/").text
+    assert "Freigaberegel lockern?" in zwei.get("/").text and "ab einem Preis von 1.000" in zwei.get("/").text
+    assert a.post("/einstellungen/regel", was="ja", am=am()).status_code == 403 and fremd.post("/einstellungen/regel", was="ja", am=am()) and regel() == (500000, 3)
+    zwei.post("/einstellungen/regel", was="ja", am="veraltet")
+    assert regel() == (500000, 3)
+    zwei.post("/einstellungen/regel", was="nein", am=am())
+    assert am() is None and regel() == (500000, 3)
+    a.post("/einstellungen", was="regeln", freigabe_ab="", mindest_angebote="0")
+    zwei.post("/einstellungen/regel", was="ja", am=am())
+    assert regel() == (None, 0) and am() is None and "Gelockerte Freigaberegel bestätigt" in a.get("/einstellungen").text
+    # Strenger werden räumt einen offenen Vorschlag weg; ohne zweite Person gilt auch das Lockern sofort.
+    a.post("/einstellungen", was="regeln", freigabe_ab="100", mindest_angebote="0")
+    a.post("/einstellungen", was="regeln", freigabe_ab="200", mindest_angebote="0")
+    a.post("/einstellungen", was="regeln", freigabe_ab="50", mindest_angebote="0")
+    assert regel() == (5000, 0) and am() is None
+    sql("UPDATE nutzer SET aktiv=0 WHERE email='zwei@example.org'")
+    a.post("/einstellungen", was="regeln", freigabe_ab="", mindest_angebote="0")
+    assert regel() == (None, 0)
+
+
+def test_adresse_mit_anderer_endung_ausdruecklich_bestaetigen():
+    a = rein("a@example.org")
+    werte = dict(was="person", email="planer@buero.example", name="Planer", rolle="bearbeiten")
+    r = a.post("/einstellungen", **werte)
+    assert r.status_code == 400 and 'name="fremd"' in r.text and "planer@buero.example" in r.text
+    assert a.post("/einstellungen", **werte, fremd="1").status_code == 302
+    assert "Adresse endet auf @buero.example" in a.get("/einstellungen").text
+
+
 def test_zurueckziehen_und_zu_wenige_angebote():
     a = rein("a@example.org")
     assert a.post("/einstellungen", was="regeln", freigabe_ab="", mindest_angebote="3").status_code == 400  # niemand sonst da

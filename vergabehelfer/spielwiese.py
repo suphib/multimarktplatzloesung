@@ -125,6 +125,24 @@ def tag_vor(tage):
     return date(heute.year - 1, 11, 14) if tage == -1 else max(heute - timedelta(days=tage), date(heute.year, 1, 1))
 
 
+@lru_cache(maxsize=64)
+def beispiel_vermerk(bedarf, zeit):
+    f = next(f for f in faelle() if f["bedarf"] == bedarf)
+    liste = [{"anbieter": a[0], "preis": a[1], "lieferzeit": a[2]} for a in f["angebote"]]
+    return vermerk.erstellen(ORT, "Anna Beispiel", {"bedarf": f["bedarf"], "art": f.get("art", "leistung"), "wert": f["wert"], "begruendung": f["grund"]}, liste, liste[f["wahl"]], zeit, h.euro, "Karl Muster")
+
+
+def zeit_vor(tage):
+    return datetime.combine(tag_vor(tage), datetime.min.time()).replace(hour=10).isoformat(timespec="seconds")
+
+
+def vorbereiten():
+    """Die Vermerke entstehen vor der Schreibsperre, damit niemand auf eine neue Spielwiese wartet."""
+    for f in faelle():
+        if "fertig" in f:
+            beispiel_vermerk(f["bedarf"], zeit_vor(f["fertig"]))
+
+
 def anlegen(con, nutzer_id):
     for (alt,) in con.execute("SELECT id FROM gemeinden WHERE spiel_von=?", (nutzer_id,)).fetchall():
         h.spiel_loeschen(con, alt)
@@ -140,7 +158,7 @@ def anlegen(con, nutzer_id):
     # Rückwärts, damit die Übersicht (neueste zuerst) mit dem ersten Beispiel beginnt.
     for f in reversed(faelle()):
         ab = f.get("fertig", f.get("nachtrag"))
-        zeit = (datetime.combine(tag_vor(ab), datetime.min.time()).replace(hour=10) if ab is not None else datetime.now() - timedelta(minutes=5)).isoformat(timespec="seconds")
+        zeit = zeit_vor(ab) if ab is not None else (datetime.now() - timedelta(minutes=5)).isoformat(timespec="seconds")
         art = f.get("art", "leistung")
         nr = con.execute("INSERT INTO einkaeufe (gemeinde_id,bedarf,art,wert,warengruppe,uebung,begruendung,hinweis,von,erstellt,ki_werte) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                          (m, f["bedarf"], art, f["wert"], f["gruppe"], f["uebung"].replace(" €", "\u00a0€"), f.get("grund", ""), f.get("hinweis", ""), anna, zeit, f.get("ki", 0))).lastrowid
@@ -160,8 +178,7 @@ def anlegen(con, nutzer_id):
             con.execute("UPDATE einkaeufe SET nachgetragen=1,auftrag_am=?,fertig=? WHERE id=?", (zeit[:10], datetime.now().isoformat(timespec="seconds"), nr))
             notiz(nr, anna, "Erteilten Auftrag nachgetragen", zeit)
         elif "fertig" in f:
-            liste = h.angebote_lesen(con, nr)
-            pdf = vermerk.erstellen(ORT, "Anna Beispiel", {"bedarf": f["bedarf"], "art": art, "wert": f["wert"], "begruendung": f["grund"]}, liste, liste[f["wahl"]], zeit, h.euro, "Karl Muster")
+            pdf = beispiel_vermerk(f["bedarf"], zeit)
             con.execute("UPDATE einkaeufe SET fertig=?,wechsel=1,ausland=1,eingereicht=?,eingereicht_von=?,freigegeben_von=?,vermerk=?,pruefsumme=? WHERE id=?",
                         (zeit, zeit, anna, karl, pdf, hashlib.sha256(pdf).hexdigest(), nr))
             for person, was in ((anna, "Zur Freigabe eingereicht"), (karl, "Freigegeben"), (karl, "Vermerk erstellt")):
@@ -213,6 +230,8 @@ def spielwiese():
         abort(400)
     if echt["test_bis"] < date.today().isoformat():
         return redirect(url_for("uebersicht"))
+    if was in ("start", "neu"):
+        vorbereiten()
     with h.db() as con:
         con.execute("BEGIN IMMEDIATE")
         if was == "raus":

@@ -1,0 +1,4 @@
+<section class="tafel-app stapel eng"><h2>{{ "Ihr Vorschlag wartet auf eine zweite Person" if regel.eigen else "Freigaberegel lockern?" }}</h2>
+<p>{{ "Bis dahin gilt die bisherige Regel." if regel.eigen else regel.von ~ " schlägt eine lockerere Regel vor. Bis zu Ihrer Entscheidung gilt die bisherige." }}</p>
+<dl class="daten"><dt>Bisher</dt><dd>{{ regel.bisher }}</dd><dt>Neu</dt><dd>{{ regel.neu }}</dd></dl>
+<form method="post" action="{{ url_for('regel_entscheiden') }}" class="reihe"><input type="hidden" name="am" value="{{ regel.am }}">{% if regel.eigen %}<button class="knopf zweit" name="was" value="nein">Vorschlag zurückziehen</button>{% else %}<button class="knopf" name="was" value="ja">Neue Regel bestätigen</button><button class="knopf zweit" name="was" value="nein">Ablehnen</button>{% endif %}</form></section>

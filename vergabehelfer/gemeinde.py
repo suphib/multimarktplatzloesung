@@ -84,7 +84,7 @@ def ausgeben(nr, ziel):
                 "gemeinde": m["name"], "angelegt_am": m["erstellt"], "test_bis": m["test_bis"], "ausgegeben_am": date.today().isoformat(),
                 "personen": [{"name": p["name"], "email": p["email"], "zugang_aktiv": bool(p["aktiv"]), "aufgabe": h.ROLLEN.get(p["rolle"])} for p in personen], "einkaeufe": einkaeufe,
                 "vertraege": vertraege, "uebergaben_an_die_kasse": uebergaben, "gelesene_kontoauszuege": auszuege, "noch_nicht_zugeordnete_zahlungen": buchungen, "anschrift": m["anschrift"], "rechnungen_an": m["rechnung_an"],
-                "freigabe_ab_netto_euro": euro(m["freigabe_ab"]), "mindest_angebote": m["mindest_angebote"], "eigene_ki_erlaubt": bool(m["ki_extern"]), "assistent_eingeschaltet": bool(m["assistent"]), "protokoll": protokoll}, ensure_ascii=False, indent=2))
+                "freigabe_ab_netto_euro": euro(m["freigabe_ab"]), "mindest_angebote": m["mindest_angebote"], "wartende_lockerung_der_freigabe": h.regel_text(m["neu_ab"], m["neu_angebote"]) if m["neu_am"] else None, "eigene_ki_erlaubt": bool(m["ki_extern"]), "assistent_eingeschaltet": bool(m["assistent"]), "protokoll": protokoll}, ensure_ascii=False, indent=2))
 
 
 def loeschen(nr, name):
@@ -103,6 +103,7 @@ def loeschen(nr, name):
             con.execute(f"DELETE FROM {tabelle} WHERE gemeinde_id=?", (nr,))
         con.execute("DELETE FROM codes WHERE email IN (SELECT email FROM nutzer WHERE gemeinde_id=?)", (nr,))
         zahl = con.execute("DELETE FROM einkaeufe WHERE gemeinde_id=?", (nr,)).rowcount
+        con.execute("UPDATE gemeinden SET neu_von=NULL WHERE id=?", (nr,))
         con.execute("DELETE FROM nutzer WHERE gemeinde_id=?", (nr,))
         con.execute("DELETE FROM gemeinden WHERE id=?", (nr,))
     with h.db() as con:

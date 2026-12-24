@@ -93,7 +93,9 @@ SPALTEN = {
                   "assistent": "INTEGER NOT NULL DEFAULT 0",
                   # Rechnungen, Kontoauszüge und Verträge schaltet der Betreiber je Gemeinde frei, sobald die Vereinbarung zur Auftragsverarbeitung sie abdeckt.
                   "erweitert": "INTEGER NOT NULL DEFAULT 0", "anschrift": "TEXT NOT NULL DEFAULT ''", "rechnung_an": "TEXT NOT NULL DEFAULT ''",
-                  "spiel_von": "INTEGER REFERENCES nutzer(id)"},
+                  "spiel_von": "INTEGER REFERENCES nutzer(id)",
+                  # Eine gelockerte Freigaberegel wartet hier, bis eine zweite Person sie bestätigt.
+                  "neu_ab": "INTEGER", "neu_angebote": "INTEGER", "neu_von": "INTEGER REFERENCES nutzer(id)", "neu_am": "TEXT"},
     "sitzungen": {"als": "INTEGER REFERENCES nutzer(id)"},
     "nutzer": {"rolle": "TEXT NOT NULL DEFAULT 'bearbeiten'"},
     "einkaeufe": {"warengruppe": "TEXT NOT NULL DEFAULT ''", "eingereicht": "TEXT", "eingereicht_von": "INTEGER REFERENCES nutzer(id)", "freigegeben_von": "INTEGER REFERENCES nutzer(id)",
@@ -465,6 +467,8 @@ def uebersicht():
         # Nach Termin, nicht nach Art: Sonst verdecken viele Rechnungen eine Kündigungsfrist.
         aufgaben = sorted((a for quelle in AUFGABEN for a in quelle(con)), key=lambda a: a["tag"]) if g.schreiben else []
         staende = {nr: s for quelle in STAENDE for nr, s in quelle(con).items()}
+        regel = regel_offen(con) if g.freigeben else None
+    regel = regel if regel and not regel["eigen"] else None
     wartet = [e for e in liste if e["eingereicht"] and not e["fertig"] and darf_freigeben(e)]
     lage = {"arbeit": [e for e in liste if not e["fertig"] and not e["eingereicht"]], "freigabe": [e for e in liste if e["eingereicht"] and not e["fertig"]], "fertig": [e for e in liste if e["fertig"]]}
     jahr, zeige, suche = date.today().year, request.args.get("zeige", ""), sauber(request.args.get("suche", ""), 100)
@@ -473,7 +477,7 @@ def uebersicht():
     treffer = [e for e in lage.get(zeige, liste) if all(w in f"{e['id']} {e['bedarf']} {e['anbieter'] or ''}".casefold() for w in worte)]
     sichtbar = treffer if request.args.get("alles") else treffer[:JE_SEITE]
     return render_template("uebersicht.html", liste=sichtbar, mehr=len(treffer) - len(sichtbar), alle=len(liste), zahl={k: len(v) for k, v in lage.items()}, zeige=zeige, suche=suche, jahr=jahr,
-                           vergeben=sum(e["preis"] for e in lage["fertig"] if (e["auftrag_am"] or e["fertig"])[:4] == str(jahr)), wartet=wartet, rest=rest, ki_weg=ki_weg, aufgaben=aufgaben, staende=staende)
+                           vergeben=sum(e["preis"] for e in lage["fertig"] if (e["auftrag_am"] or e["fertig"])[:4] == str(jahr)), wartet=wartet, rest=rest, ki_weg=ki_weg, aufgaben=aufgaben, staende=staende, regel=regel)
 
 
 def einkaeufe_liste(con):
@@ -816,6 +820,18 @@ def freigabe_noetig(a, liste):
     return (ab is not None and a["preis"] >= ab) or len(liste) < g.nutzer["mindest_angebote"]
 
 
+def regel_text(ab, anzahl):
+    teile = ([f"ab einem Preis von {euro(ab)}"] if ab is not None else []) + ([f"bei weniger als {anzahl} Angeboten"] if anzahl else [])
+    return "Freigabe " + " oder ".join(teile) if teile else "Keine Freigabe nötig"
+
+
+def regel_offen(con):
+    """Die Lockerung, die noch auf eine zweite Person wartet."""
+    m = con.execute("SELECT m.*, n.name AS von_name FROM gemeinden m JOIN nutzer n ON n.id=m.neu_von WHERE m.id=? AND m.neu_am IS NOT NULL", (g.nutzer["gemeinde_id"],)).fetchone()
+    return m and {"am": m["neu_am"], "von": m["von_name"], "eigen": m["neu_von"] == g.nutzer["id"], "ab": m["neu_ab"], "anzahl": m["neu_angebote"],
+                  "bisher": regel_text(m["freigabe_ab"], m["mindest_angebote"]), "neu": regel_text(m["neu_ab"], m["neu_angebote"])}
+
+
 def darf_freigeben(e):
     """Wer den Einkauf angelegt oder eingereicht hat, gibt ihn nicht selbst frei."""
     return g.freigeben and g.nutzer["id"] not in (e["von"], e["eingereicht_von"])
@@ -888,6 +904,7 @@ def spiel_loeschen(con, spiel):
     if not con.execute("SELECT 1 FROM gemeinden WHERE id=? AND spiel_von IS NOT NULL", (spiel,)).fetchone():
         raise ValueError("Keine Spielwiese")
     con.execute("UPDATE sitzungen SET als=NULL WHERE als IN (SELECT id FROM nutzer WHERE gemeinde_id=?)", (spiel,))
+    con.execute("UPDATE gemeinden SET neu_von=NULL WHERE id=?", (spiel,))
     for tabelle in ("protokoll", "ki_nutzung", "einkaeufe", "nutzer"):
         con.execute(f"DELETE FROM {tabelle} WHERE gemeinde_id=?", (spiel,))
     con.execute("DELETE FROM gemeinden WHERE id=?", (spiel,))
