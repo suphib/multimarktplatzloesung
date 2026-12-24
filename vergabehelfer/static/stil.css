@@ -69,3 +69,4 @@ textarea{resize:vertical}
 .zwei>section{flex:1 1 440px}
 .tabelle{width:100%;border-collapse:collapse}.tabelle th,.tabelle td{text-align:left;vertical-align:top;padding:12px 10px 12px 0;border-bottom:1px solid #cfd8d6}.tabelle thead th{font-size:15px;color:#4d5c59}
 .hinweis summary{cursor:pointer;padding:10px 0;color:#0b5c56;font-weight:600}.hinweis details[open]>*+*{margin-top:12px}
+@media(max-width:480px){.tabelle{font-size:15px}.tabelle th,.tabelle td{padding-right:6px}}.tabelle td{overflow-wrap:anywhere}

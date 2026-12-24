@@ -169,7 +169,7 @@ def test_rechnung_stimmt():
     nr = bestellt(a)
     r = neu(a, nr, beleg())
     seite = a.get(f"/rechnung/{r}").text
-    assert "Stimmt mit der Bestellung überein" in seite and "8.996,40 €" in seite and "Bitte nachsehen" not in seite
+    assert "Stimmt mit der Bestellung überein" in seite and "8.996,40\u00a0€" in seite and "Bitte nachsehen" not in seite
     assert tun(a, r, "bestaetigen").status_code == 400  # ohne Bestätigung der Lieferung
     assert tun(a, r, "bestaetigen", ware="1").status_code == 302
     assert "Bestätigt" in a.get(f"/rechnung/{r}").text and "Rechnung: bestätigt" in a.get("/").text
@@ -189,7 +189,7 @@ def test_rechnung_zu_hoch_klaeren_und_ersetzen():
     nr = bestellt(a)
     vermerk = a.get(f"/einkauf/{nr}/vermerk.pdf").data
     r = neu(a, nr, beleg(769000))
-    assert "130,00 € mehr als bestellt" in a.get(f"/rechnung/{r}").text
+    assert "130,00\u00a0€ mehr als bestellt" in a.get(f"/rechnung/{r}").text
     assert tun(a, r, "bestaetigen", ware="1").status_code == 400 and tun(a, r, "bestaetigen", ware="1", grund="ok").status_code == 400
     assert tun(a, r, "klaeren").status_code == 302 and "Wartet auf den Anbieter" in a.get(f"/rechnung/{r}").text
     assert tun(a, r, "bestaetigen", ware="1", grund="Doch in Ordnung, siehe Telefonat").status_code == 302 and not sql("SELECT bestaetigt FROM rechnungen")[0][0]  # angehalten
@@ -235,9 +235,9 @@ def test_teilrechnungen_und_doppelte():
     frei()
     nr = bestellt(a)
     eins, zwei, drei = neu(a, nr, beleg(500000, "T-001")), neu(a, nr, beleg(256000, "T-002")), neu(a, nr, beleg(10000, "T-003"))
-    assert "Weniger als bestellt" in a.get(f"/rechnung/{eins}").text and "2.560,00 € sind noch offen" in a.get(f"/rechnung/{eins}").text
+    assert "Weniger als bestellt" in a.get(f"/rechnung/{eins}").text and "2.560,00\u00a0€ sind noch offen" in a.get(f"/rechnung/{eins}").text
     assert tun(a, eins, "bestaetigen", ware="1").status_code == 302 and tun(a, zwei, "bestaetigen", ware="1").status_code == 302
-    assert "100,00 € mehr als bestellt" in a.get(f"/rechnung/{drei}").text
+    assert "100,00\u00a0€ mehr als bestellt" in a.get(f"/rechnung/{drei}").text
     # Dieselbe Rechnung noch einmal, auch bei einem anderen Einkauf und anders geschrieben.
     andere = bestellt(a)
     doppelt = neu(a, andere, beleg(500000, "t 001", "BUERO SUED"))
@@ -443,7 +443,7 @@ def test_spielwiese_ganzer_weg():
     start = a.get("/").text
     assert "Wartet auf Sie" in start and "Miete von drei Kopierern" in start and "Winterreifen" in start
     offen = sql("SELECT id,einkauf_id FROM rechnungen WHERE bestaetigt IS NULL")[0]
-    assert "130,00 € mehr als bestellt" in a.get(f"/rechnung/{offen[0]}").text
+    assert "130,00\u00a0€ mehr als bestellt" in a.get(f"/rechnung/{offen[0]}").text
     tun(a, offen[0], "klaeren")
     neue = neu(a, offen[1], a.get(f"/spielwiese/rechnung/{offen[1]}.pdf").data, ersetzt=offen[0])
     assert "Stimmt mit der Bestellung überein" in a.get(f"/rechnung/{neue}").text and tun(a, neue, "bestaetigen", ware="1").status_code == 302

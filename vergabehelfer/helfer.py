@@ -839,7 +839,8 @@ def schritt_vermerk(nr):
         if not e["fertig"]:
             return redirect(url_for("schritt_freigabe" if e["eingereicht"] else "schritt_begruendung", nr=nr))
         liste, historie = angebote_lesen(con, nr), verlauf(con, nr)
-    return render_template("vermerk.html", e=e, liste=liste, historie=historie, a=next(x for x in liste if x["id"] == e["auswahl"]), pruefen=nachtrag_pruefen(e["art"], e["auftrag_am"], e["wert"]) if e["nachgetragen"] else "", schritt=0 if e["nachgetragen"] else 4)
+        b = con.execute("SELECT bestellt FROM bestellungen WHERE einkauf_id=?", (nr,)).fetchone()
+    return render_template("vermerk.html", e=e, bestellt=b and b["bestellt"], liste=liste, historie=historie, a=next(x for x in liste if x["id"] == e["auswahl"]), pruefen=nachtrag_pruefen(e["art"], e["auftrag_am"], e["wert"]) if e["nachgetragen"] else "", schritt=0 if e["nachgetragen"] else 4)
 
 
 @app.get("/einkauf/<int:nr>/vermerk.pdf")

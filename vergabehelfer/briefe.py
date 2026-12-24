@@ -7,7 +7,7 @@ from vermerk import SCHRIFT
 
 def genau(cent):
     """Immer mit zwei Nachkommastellen, wie auf Rechnungen üblich."""
-    return "" if cent is None else f"{cent // 100:,}".replace(",", ".") + f",{cent % 100:02d} €"
+    return "" if cent is None else f"{cent // 100:,}".replace(",", ".") + f",{cent % 100:02d}\u00a0€"
 
 
 def datum(tag):
@@ -57,7 +57,7 @@ class Brief(FPDF):
     def angaben(self, zeilen, breiten=(28, 72)):
         self.ln(3)
         self.set_font("LF", "", 11)
-        with self.table(col_widths=breiten, text_align="LEFT", line_height=6, padding=(1.6, 3, 1.6, 0), borders_layout="HORIZONTAL_LINES", first_row_as_headings=False) as tabelle:
+        with self.table(col_widths=breiten, text_align="LEFT", v_align="TOP", line_height=6, padding=(1.6, 3, 1.6, 0), borders_layout="HORIZONTAL_LINES", first_row_as_headings=False) as tabelle:
             for titel, wert in zeilen:
                 for i, stueck in enumerate(stuecke(wert)):
                     r = tabelle.row()
