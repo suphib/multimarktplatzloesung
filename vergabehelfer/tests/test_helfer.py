@@ -228,11 +228,28 @@ def test_website():
         assert r.status_code == 200 and len(titel) <= 60 and len(text) <= 160, pfad
         assert "FESTLEGEN" not in r.text and "fonts.googleapis" not in r.text
     assert "kostenlos" in c.get("/").text
-    assert c.get("/kontakt").status_code == 301 and c.get("/preise/").status_code == 302 and c.get("/blog/x/").status_code == 302
+    assert c.get("/kontakt").status_code == 301 and c.get("/preise/").status_code == 302 and c.get("/blog/x/").location == "/ratgeber/"
     assert c.get("/gibtsnicht/").status_code == 404 and "/impressum/" not in c.get("/sitemap.xml").text
     import json
-    for pfad in ("/", "/glossar/"):
-        json.loads(re.search(r'ld\+json">(.*?)</script>', c.get(pfad).text, re.S)[1])
+    ziele = set()
+    for pfad in website.SEITEN:
+        text = c.get(f"/{pfad}/" if pfad else "/").text
+        json.loads(re.search(r'ld\+json">(.*?)</script>', text, re.S)[1])
+        assert " style=" not in text and "onclick" not in text and text.count("<h1") == 1, pfad
+        ziele |= {z for z in re.findall(r'(?:href|src)="(/[^"]*)"', text)}
+    start = c.get("/").text
+    for z in ziele:
+        assert c.get(z.split("#")[0]).status_code == 200, z
+        assert "#" not in z or f'id="{z.split("#")[1]}"' in start, z
+
+
+def test_wertgrenze_pruefen():
+    c = website.app.test_client()
+    def frage(wert, art="leistung"):
+        return c.get("/wertgrenze-pruefen/", query_string={"wert": wert, "art": art}).text
+    assert "Ja, ein direkter Kauf" in frage("100.000") and "Nein, dafür" in frage("100.000,01")
+    assert "Ja, ein direkter Kauf" in frage("250.000", "bau") and "Nein, dafür" in frage("250.001", "bau")
+    assert "verstehen wir nicht" in frage("viel") and "&lt;b&gt;" in frage("<b>") and "Ja, ein direkter Kauf" in frage("5", "quatsch")
 
 
 def test_verteilung_nach_adresse():

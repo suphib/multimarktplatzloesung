@@ -1,0 +1,15 @@
+{% extends "basis.html" %}{% import "teile.html" as t %}{% block inhalt %}<section class="dunkel rand oben"><div class="innen kopfteil"><h1>Sicherheit und Datenschutz</h1><p>Was mit den Daten Ihrer Gemeinde passiert, wer sie sieht und was am Ende bleibt.</p></div></section>
+<section class="block rand"><div class="innen"><dl class="tafel lang">
+<div><dt>Verantwortung</dt><dd>Ihre Gemeinde bleibt für die Daten verantwortlich. Wir verarbeiten sie in ihrem Auftrag. Die Vereinbarung nach Art. 28 DSGVO wird vor der Nutzung mit echten Daten geschlossen.</dd></div>
+<div><dt>Speicherort</dt><dd>Der Server und die Sicherungen stehen in der EU. Betreiber des Servers ist die 24fire GmbH mit Sitz in Deutschland.</dd></div>
+<div><dt>Übertragung</dt><dd>Die Verbindung zwischen Ihrem Browser und dem Vergabehelfer ist verschlüsselt.</dd></div>
+<div><dt>Anmeldung</dt><dd>Jede Person hat einen eigenen Zugang. Statt eines Kennworts kommt ein Code per E-Mail, der zehn Minuten gilt.</dd></div>
+<div><dt>Rechte</dt><dd>Ihre Leitung legt fest, wer bearbeiten, freigeben oder nur lesen darf, und kann Zugänge sofort sperren.</dd></div>
+<div><dt>Trennung</dt><dd>Jede Gemeinde sieht nur ihre eigenen Einkäufe. Die Spielwiese mit erfundenen Daten ist davon getrennt.</dd></div>
+<div><dt>Nachvollziehbarkeit</dt><dd>Der Verlauf hält fest, wer was wann eingetragen, geändert und freigegeben hat. Ein fertiger Vermerk lässt sich nicht mehr ändern.</dd></div>
+<div><dt>Sicherung</dt><dd>Einmal täglich. Gelöschte Daten verschwinden nach 14 Tagen auch aus den Sicherungen.</dd></div>
+<div><dt>Angebote auslesen</dt><dd>Nur wenn Sie es beim Hochladen auswählen. Der Text wird dann von Microsoft Azure OpenAI innerhalb der EU verarbeitet. Sie prüfen jeden Wert, bevor er zählt.</dd></div>
+{% if assistent %}<div><dt>Assistent</dt><dd>Ihre Frage und die dafür nötigen Einkaufsdaten verarbeitet Microsoft Azure OpenAI innerhalb der EU. Er entscheidet nichts und gibt nichts frei.</dd></div>{% endif %}
+<div><dt>Eigenes KI-Programm</dt><dd>Zunächst gesperrt. Ihre Leitung kann die Verbindung erlauben. Dann gelten für die gelesenen Texte Vertrag und Regeln des Anbieters, den Sie gewählt haben.</dd></div>
+<div><dt>Ende der Nutzung</dt><dd>Sie bekommen Ihre Daten und Vermerke als Datei. Danach löschen wir sie.</dd></div></dl>
+<p class="nachsatz">Einzelheiten zu Cookies, Formular und Ihren Rechten stehen in der <a href="/datenschutz/">Datenschutzerklärung</a>. Den Entwurf der Vereinbarung zur Auftragsverarbeitung schicken wir Ihnen gern vorab: <a href="mailto:anfrage@procurement-ai.de">anfrage@procurement-ai.de</a>.</p></div></section>{{ t.aufruf() }}{% endblock %}

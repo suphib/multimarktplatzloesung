@@ -6,7 +6,7 @@ from datetime import date
 from flask import Response, g, render_template, request
 
 import helfer as h
-from regeln import ARTEN, grenze
+from regeln import ARTEN, GRUNDLAGE, euro, grenze
 from warengruppen import name as gruppenname
 
 
@@ -72,8 +72,8 @@ def auswertung_csv():
     with h.db() as con:
         liste = lesen(con, jahr)
     w = csv.writer(ziel, delimiter=";", lineterminator="\r\n")
-    w.writerow(["Nummer", "Datum", "Bedarf", "Art", "Warengruppe", "Auftragnehmer", "Preis ohne USt. in Euro", "Angebote", "Bearbeitet von", "Freigegeben von", "Nachgetragen"])
+    w.writerow(["Nummer", "Datum", "Bedarf", "Art", "Warengruppe", "Auftragnehmer", "Preis ohne USt. in Euro", "Angebote", "Bearbeitet von", "Freigegeben von", "Nachgetragen", "Verfahrensart", "Grund für die Verfahrenswahl"])
     for z in liste:
         w.writerow([z["id"], h.datum(z["tag"]), zelle(z["bedarf"]), ARTEN[z["art"]][0], gruppenname(z["warengruppe"]), zelle(z["anbieter"]), f"{z['preis'] // 100},{z['preis'] % 100:02d}",
-                    "" if z["nachgetragen"] else z["angebote"], zelle(z["person"]), zelle(z["freigabe"]), "ja" if z["nachgetragen"] else "nein"])
+                    "" if z["nachgetragen"] else z["angebote"], zelle(z["person"]), zelle(z["freigabe"]), "ja" if z["nachgetragen"] else "nein", "Direktauftrag", f"Wert bis {euro(ARTEN[z['art']][1])} ohne USt., {GRUNDLAGE}"])
     return Response("\ufeff" + ziel.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="Direktauftraege-{jahr}.csv"'})

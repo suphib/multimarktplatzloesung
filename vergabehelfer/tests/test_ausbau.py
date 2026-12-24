@@ -134,7 +134,7 @@ def test_nachtrag_und_auswertung():
     assert "Pumpe" not in b.get("/auswertung.csv").text and "noch keinen" in b.get("/auswertung").text
     zeilen = list(csv.reader(io.StringIO(a.get("/auswertung.csv").text.lstrip("\ufeff")), delimiter=";"))
     pumpe = next(z for z in zeilen if "Pumpe" in z[2])
-    assert pumpe[2].startswith("'=") and pumpe[5].startswith("'+") and pumpe[6] == "640,00" and len(zeilen) == 3
+    assert pumpe[2].startswith("'=") and pumpe[5].startswith("'+") and pumpe[6] == "640,00" and pumpe[11] == "Direktauftrag" and "100.000 €" in pumpe[12] and len(zeilen) == 3
     nr = ort.split("/")[2]
     assert b.post(f"/einkauf/{nr}/nachtrag-loeschen").status_code == 404 and bearbeiter.post(f"/einkauf/{nr}/nachtrag-loeschen").status_code == 403
     assert a.post(f"/einkauf/{nr}/nachtrag-loeschen").location == "/" and "1 Auftrag," in a.get("/auswertung").text

@@ -4,6 +4,7 @@ Quelle: Bayerisches Staatsministerium des Innern, Übersicht „Wertgrenzen komm
 Stand 01.01.2026 (gelesen am 23.12.2026). Jeweils „bis einschließlich“.
 Befristet bis 31.12.2029 (Art. 20 BayWiVG). Vor Änderungen immer die amtliche Übersicht lesen.
 """
+import re
 from datetime import date
 
 GUELTIG_BIS = date(2029, 12, 31)
@@ -15,3 +16,22 @@ ARTEN = {"leistung": ("Waren, Dienstleistungen, freiberufliche Leistungen", 100_
 def grenze(art):
     """Nach Ablauf der Befristung 0: Dann entsteht kein Vermerk mehr auf überholter Grundlage."""
     return ARTEN[art][1] if date.today() <= GUELTIG_BIS else 0
+
+
+def cent(roh):
+    """„7.800“, „7800,50“ und „7800.50“ in Cent; None bei allem, was nicht eindeutig ist."""
+    roh = re.sub(r"[\s€\u00a0\u202f]|EUR", "", str(roh or "")[:40])
+    if re.fullmatch(r"\d{1,3}(\.\d{3})+(,\d{1,2})?", roh) or re.fullmatch(r"\d+(,\d{1,2})?", roh):
+        roh = roh.replace(".", "").replace(",", ".")
+    elif not re.fullmatch(r"\d+\.\d{1,2}", roh):
+        return None
+    ganz, _, rest = roh.partition(".")
+    wert = int(ganz) * 100 + int((rest + "00")[:2])
+    return wert if 0 < wert <= 10 ** 11 else None
+
+
+def euro(wert):
+    if not isinstance(wert, int):
+        return ""
+    ganz = f"{wert // 100:,}".replace(",", ".")
+    return f"{ganz} €" if wert % 100 == 0 else f"{ganz},{wert % 100:02d} €"
