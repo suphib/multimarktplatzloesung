@@ -23,7 +23,7 @@
 /* Bilder aus dem Programm */
 .fenster img{display:block;width:100%;height:auto}.fenster .flaeche:has(>picture){padding:0}
 .oben{overflow-x:clip}.vorn{margin-inline:0;padding-bottom:12px}.vorn>div{overflow:hidden;border-radius:8px;box-shadow:0 0 0 1px #16211f33}.vorn img{display:block}.vorn figcaption{padding-top:10px;font-size:15px}
-@media(min-width:901px){.buehne{flex-wrap:nowrap}.buehne{gap:44px}.buehne>div:first-child{flex:0 0 clamp(330px,38vw,480px)}.buehne>.vorn{flex:1 1 0;min-width:0;margin-right:calc((100% - 100vw)/2);border-radius:0;padding-right:0}.vorn>div{height:min(560px,62vh);min-height:430px;border-radius:8px 0 0 8px}.vorn img{width:900px;max-width:none;height:auto}}
+@media(min-width:901px){.buehne{flex-wrap:nowrap}.buehne{gap:44px}.buehne>div:first-child{flex:0 0 clamp(330px,38vw,480px)}.buehne>.vorn{flex:1 1 0;min-width:0;margin-right:calc((100% - 100vw)/2);border-radius:0;padding-right:0}.vorn>div{height:min(560px,62vh);min-height:430px;border-radius:8px 0 0 8px}.vorn img{width:max(900px,100%);max-width:none;height:auto}}
 @media(max-width:900px){.vorn>div{max-width:390px;height:480px;margin-inline:auto}.vorn img{width:100%;height:auto}}
 @media(min-width:1000px){.schirme{min-height:800px}.rollen{align-items:center}.rollen>.fenster{flex:3 1 560px}.rollen>.stapel{flex:2 1 320px}}
 .leiste{background:#0b5c56;color:#fff;padding:11px 20px;display:flex;justify-content:space-between;gap:12px}.akte .leiste,.buehne .leiste{background:#16211f}
