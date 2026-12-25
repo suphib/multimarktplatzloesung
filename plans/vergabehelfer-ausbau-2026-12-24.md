@@ -78,12 +78,18 @@ Leistungsbeschreibung, Bestellschreiben, Verträge und Fristen, Rechnung (PDF, X
 - Rechnungen, Kasse und Verträge: im eigenen Zugang freigeschaltet. Jede weitere Gemeinde erst nach Unterschrift, Menü „Gemeinden“ (Knopf im Browser geprüft).
 - ChatGPT-Abo angemeldet, Brücke `vergabehelfer-abo:20261224-2`: Der Starthinweis zu `code_mode_host` wurde fälschlich als unerlaubter Schritt verworfen.
 - Mit erfundenen Daten im Browser geprüft: Assistent (anlegen, nachfragen, Freigeben und Löschen abgelehnt, Überblick über 20 Einkäufe in 31 Sekunden, Fachfremdes abgelehnt), Angebot aus PDF auslesen (auch mit untergeschobenem Befehl), Anfrage ergänzen.
-- Zweite Sicherung: erste Kopie auf 194.117.224.100 unter `/opt/backups/vergabehelfer/`, Prüfsumme gleich. Nächtlicher Lauf fehlt noch. Beim Bau dort ebenfalls höchstens 14 Tage behalten (Ziffer 12 der Vereinbarung).
+- Zweite Sicherung: erste Kopie auf 194.117.224.100 unter `/opt/backups/vergabehelfer/`, Prüfsumme gleich.
+
+## Stand 25.12.2026: EU-Weg der KI repariert, Zweitkopie läuft (Image `20261225-1`)
+
+- Probe über Azure mit erfundenen Daten deckte drei Fehler auf: Bereitstellung `gpt-5-eu` gab es nicht mehr, das Nachfolgemodell nimmt Werkzeuge nur ohne Nachdenken an, und die ergänzte Anfrage kam als Liste statt als Text. Eine echte Gemeinde hätte keine KI gehabt. Jetzt `gpt-6.1-terra-eu` (Datenzonenstandard EUR).
+- Danach im Browser geprüft: Einkauf anlegen, Angebot eintragen, Rückfrage ohne Wert, Freigeben und Löschen abgelehnt, Überblick (7 Sekunden), Angebot und Rechnung auslesen, untergeschobener Befehl ohne Wirkung, Anfrage ergänzen. 115 Tests grün.
+- Absagen von Azure stehen jetzt mit Nummer im Protokoll („Azure lehnt ab: 404“).
+- Zweitkopie: täglich 02:40 auf 194.117.224.100, eigener Zugang nur zum Ablegen (andere Befehle, Dateizugriff, Weiterleitung und Anmeldung als root abgewiesen), Löschen nach 14 Tagen geprüft.
+- Website stellt den Assistenten vor (`WEB_ASSISTENT=1`).
 
 ### Bei Suphi
-- Ja zu einem eigenen, beschränkten Zugang zwischen den Servern für die nächtliche Kopie.
-- Ja zu einer Probe des Assistenten über Azure in der EU mit erfundenen Daten. Danach `WEB_ASSISTENT=1`.
 - Assistenten im eigenen Zugang unter „Einstellungen“ einschalten. Anfrage an 24fire absenden (macht er später). DNS-Eintrag dlr-demo.wp-workers.de entfernen. Search-Console-Zugriff.
 
-### Nicht geprüft
-- Azure-Weg des Assistenten.
+### Offen
+- Schlägt eine Sicherung fehl oder verschwindet das KI-Modell, kommt keine Meldung von selbst, es steht nur im Protokoll.

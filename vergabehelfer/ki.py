@@ -6,6 +6,7 @@ import http.client
 import json
 import os
 import socket
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -27,8 +28,14 @@ def azure(daten, zeit):
     url = "{}/openai/deployments/{}/chat/completions?api-version={}".format(
         os.environ["AZURE_OPENAI_ENDPOINT"].rstrip("/"), os.environ["AZURE_OPENAI_DEPLOYMENT_CHAT"], os.environ["AZURE_OPENAI_API_VERSION"])
     anfrage = urllib.request.Request(url, data=json.dumps(daten).encode(), headers={"Content-Type": "application/json", "api-key": os.environ["AZURE_OPENAI_API_KEY"]})
-    with urllib.request.urlopen(anfrage, timeout=max(1, zeit)) as antwort:
-        ergebnis = json.load(antwort)
+    try:
+        with urllib.request.urlopen(anfrage, timeout=max(1, zeit)) as antwort:
+            ergebnis = json.load(antwort)
+    except urllib.error.HTTPError as absage:
+        # Nur die Nummer: 404 heißt, die Bereitstellung gibt es nicht mehr. Der Text der Absage könnte Eingaben enthalten.
+        import helfer as h
+        h.app.logger.error("Azure lehnt ab: %s", absage.code)
+        raise
     return ergebnis["choices"][0]["message"], ergebnis.get("usage", {}).get("total_tokens", 0)
 
 
@@ -65,14 +72,17 @@ def werte(weg, anweisung, text, felder, zeit):
     """Feste Textfelder aus einem Text lesen."""
     if weg == "abo":
         return abo(f"{anweisung}\n\nText:\n{text}", objekt({f: {"type": "string"} for f in felder}), zeit)
-    n, _ = azure({"messages": [{"role": "system", "content": anweisung}, {"role": "user", "content": text}], "response_format": {"type": "json_object"}, "max_completion_tokens": 3000}, zeit)
+    n, _ = azure({"messages": [{"role": "system", "content": anweisung}, {"role": "user", "content": text}],
+                  "response_format": {"type": "json_schema", "json_schema": {"name": "werte", "strict": True, "schema": objekt({f: {"type": "string"} for f in felder})}},
+                  "max_completion_tokens": 3000}, zeit)
     return json.loads(n["content"])
 
 
 def gespraech(weg, nachrichten, werkzeuge, zeit, werkzeuge_an=True):
     """Nächste Nachricht der KI in der Form von Azure und die verbrauchten Einheiten."""
     if weg != "abo":
-        return azure({"messages": nachrichten, "max_completion_tokens": 4000, "reasoning_effort": "low", "tools": werkzeuge, "tool_choice": "auto" if werkzeuge_an else "none"}, zeit)
+        # Mit Werkzeugen nimmt Azure auf diesem Weg nur „none“ an.
+        return azure({"messages": nachrichten, "max_completion_tokens": 4000, "reasoning_effort": "none", "tools": werkzeuge, "tool_choice": "auto" if werkzeuge_an else "none"}, zeit)
     text = "\n\n".join([
         nachrichten[0]["content"],
         "Verfügbare Werkzeuge als JSON. Benutze nur diese, nichts anderes auf diesem Rechner:\n" + json.dumps([w["function"] for w in werkzeuge], ensure_ascii=False),

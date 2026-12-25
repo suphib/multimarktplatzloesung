@@ -339,6 +339,32 @@ def test_abo_nur_ohne_echte_gemeinde(monkeypatch, tmp_path):
         assert ki.weg(con) == "azure"
 
 
+def test_azure_anfragen(monkeypatch, caplog):
+    """So nimmt die EU-Bereitstellung die Anfragen an, geprüft am 25.12.2026."""
+    for name in ("ENDPOINT", "DEPLOYMENT_CHAT", "API_VERSION", "API_KEY"):
+        monkeypatch.setenv("AZURE_OPENAI_" + name, "https://azure.example" if name == "ENDPOINT" else "x")
+    gesehen = []
+
+    def antworten(anfrage, timeout):
+        gesehen.append(json.loads(anfrage.data))
+        return io.BytesIO(json.dumps({"choices": [{"message": {"content": '{"anforderungen": "a"}'}}], "usage": {"total_tokens": 7}}).encode())
+
+    monkeypatch.setattr(ki.urllib.request, "urlopen", antworten)
+    assert ki.werte("azure", "Lies", "Text", ("anforderungen",), 10) == {"anforderungen": "a"}
+    form = gesehen[0]["response_format"]["json_schema"]
+    assert form["strict"] and form["schema"]["properties"] == {"anforderungen": {"type": "string"}} and form["schema"]["required"] == ["anforderungen"]
+    assert ki.gespraech("azure", [{"role": "user", "content": "Frage"}], [{"type": "function"}], 10)[1] == 7
+    assert gesehen[1]["reasoning_effort"] == "none" and gesehen[1]["tools"]  # Werkzeuge gehen dort nur ohne Nachdenken
+
+    def absagen(anfrage, timeout):
+        raise ki.urllib.error.HTTPError("u", 404, "geheime Eingabe", {}, None)
+
+    monkeypatch.setattr(ki.urllib.request, "urlopen", absagen)
+    with pytest.raises(ki.urllib.error.HTTPError):
+        ki.werte("azure", "Lies", "Text", ("anforderungen",), 10)
+    assert "Azure lehnt ab: 404" in caplog.text and "geheime" not in caplog.text
+
+
 def test_abo_gespraech_und_werte(monkeypatch):
     import werkzeuge
     angebot_ = [{"type": "function", "function": {"name": "einkaeufe_auflisten", "description": "", "parameters": werkzeuge.schema("einkaeufe_auflisten")}}]
